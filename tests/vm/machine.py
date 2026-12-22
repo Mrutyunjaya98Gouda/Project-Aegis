@@ -142,7 +142,8 @@ class Machine:
         """A clean restart, with everything that was plugged in gone."""
         for key, value in changes.items():
             setattr(self, key, value)
-        self.run("sync; systemctl --no-block poweroff", check=False)
+        with contextlib.suppress(OSError):  # it may be gone before it answers
+            self.run("sync; systemctl --no-block poweroff", check=False)
         try:
             self.process.wait(120)
         except subprocess.TimeoutExpired:

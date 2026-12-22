@@ -425,6 +425,12 @@ impl Guard {
         let Some(session) = state.sessions.get_mut(key) else { return };
         let device = &session.device;
         match device.status {
+            // It was blocked just before the work on it switched it on.
+            Status::Busy if is_on && session.block_requested => {
+                if let Err(e) = self.system.switch_off(key) {
+                    tracing::error!(port = key.port, "cannot switch a blocked device off: {e}");
+                }
+            }
             Status::Busy | Status::Trusted => {}
             Status::Approved if !is_on => {
                 session.set(Status::Blocked, "something else switched it off");
@@ -780,3 +786,6 @@ impl Guard {
         state.note("daemon_stopped", AEGIS, "Aegis was stopped. New devices stay off", object([]));
     }
 }
+
+#[cfg(test)]
+mod tests;
