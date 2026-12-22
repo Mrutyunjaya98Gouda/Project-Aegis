@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
     "aegis-common",
     "aegis-audit",
@@ -13,7 +13,7 @@ default-members = ["aegis-common", "aegis-audit", "aegis-analysis", "aegis-daemo
 [workspace.package]
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.95"
 authors = ["Mrutyunjaya Gouda"]
 license = "MIT"
 repository = "https://github.com/Mrutyunjaya98Gouda/Project-Aegis"
@@ -24,16 +24,16 @@ aegis-audit = { path = "aegis-audit" }
 aegis-analysis = { path = "aegis-analysis" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
-ed25519-dalek = { version = "2", features = ["pem", "pkcs8"] }
+ed25519-dalek = { version = "3", features = ["pem", "pkcs8"] }
 getrandom = { version = "0.3", features = ["std"] }
 hex = "0.4"
-hmac = "0.12"
+hmac = "0.13"
 landlock = "0.4"
 nix = { version = "0.30", features = ["feature", "fs", "hostname", "ioctl", "poll", "process", "resource", "sched", "signal", "socket", "user"] }
 proptest = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 tempfile = "3"
 toml = "0.8"
 tracing = "0.1"

@@ -18,7 +18,7 @@ install -D -m 0644 aegis-ui/src-tauri/icons/128x128.png \
     "$ROOT/usr/share/icons/hicolor/128x128/apps/aegis.png"
 install -D -m 0644 LICENSE "$ROOT/usr/share/doc/aegis-desktop/copyright"
 
-mkdir -p "$OUT/debian"
+mkdir -p target/debian "$OUT/debian"
 printf 'Source: aegis\n\nPackage: aegis-desktop\nArchitecture: any\n' > "$OUT/debian/control"
 LIBRARIES="$(cd "$OUT" && dpkg-shlibdeps -O root/usr/bin/* 2> /dev/null |
     sed -n 's/^shlibs:Depends=//p')"

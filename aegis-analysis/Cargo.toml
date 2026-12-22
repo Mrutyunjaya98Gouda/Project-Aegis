@@ -22,7 +22,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 # Without its modules, which parse file formats. The rules here do not use them, and
 # parsers are where hostile data does its damage.
-yara-x = { version = "1.19", default-features = false, features = ["constant-folding", "exact-atoms", "fast-regexp"] }
+yara-x = { version = "1.25", default-features = false, features = ["constant-folding", "exact-atoms", "fast-regexp"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

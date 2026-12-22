@@ -38,7 +38,7 @@ fn choose_blocks(length: u64) -> io::Result<Vec<u64>> {
     let mut chosen: Vec<u64> = if blocks <= SAMPLES as u64 {
         (0..blocks).collect()
     } else {
-        random.chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().unwrap()) % blocks).collect()
+        random.as_chunks().0.iter().map(|b| u64::from_le_bytes(*b) % blocks).collect()
     };
     if let Some(first) = chosen.first_mut() {
         *first = 0;
