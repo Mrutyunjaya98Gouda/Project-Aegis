@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+    systemd-sysusers /usr/lib/sysusers.d/aegis.conf
+    if [ -d /run/systemd/system ]; then
+        udevadm control --reload
+        systemctl daemon-reload
+        systemctl enable aegis.service
+        # Also after an upgrade. Approved devices stay on, and new ones stay off meanwhile.
+        systemctl restart aegis.service
+    fi
+fi

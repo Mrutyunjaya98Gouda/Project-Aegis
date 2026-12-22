@@ -43,5 +43,4 @@ tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 unsafe_op_in_unsafe_fn = "deny"
 
 [profile.release]
-lto = "thin"
 strip = "debuginfo"

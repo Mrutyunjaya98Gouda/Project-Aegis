@@ -75,7 +75,7 @@ pub fn main(arguments: &[String]) -> anyhow::Result<()> {
         bail!("this is not meant to be started by hand");
     };
     // If memory runs out, end the scan and not the daemon.
-    fs::write("/proc/self/oom_score_adj", "1000")?;
+    fs::write("/proc/self/oom_score_adj", "1000").context("cannot change the memory priority")?;
     drop_privileges(Uid::from_raw(uid.parse()?), Gid::from_raw(gid.parse()?))?;
     let rules = crate::load_rules(&rules.iter().map(PathBuf::from).collect::<Vec<_>>())?;
     forbid_files()?;
@@ -90,16 +90,20 @@ fn drop_privileges(uid: Uid, gid: Gid) -> anyhow::Result<()> {
     ensure!(!uid.is_root() && gid.as_raw() != 0, "the scanner must not run as root");
     unshare(CloneFlags::CLONE_NEWNET | CloneFlags::CLONE_NEWIPC | CloneFlags::CLONE_NEWUTS)
         .context("cannot leave the network")?;
-    setgroups(&[])?;
-    setresgid(gid, gid, gid)?;
-    setresuid(uid, uid, uid)?;
+    setgroups(&[]).context("cannot leave the groups of root")?;
+    setresgid(gid, gid, gid).context("cannot change the group")?;
+    setresuid(uid, uid, uid).context("cannot change the account")?;
     ensure!(setresuid(Uid::from_raw(0), Uid::from_raw(0), Uid::from_raw(0)).is_err());
     prctl::set_no_new_privs()?;
     prctl::set_pdeathsig(Signal::SIGKILL)?;
-    setrlimit(Resource::RLIMIT_CORE, 0, 0)?;
-    setrlimit(Resource::RLIMIT_FSIZE, 0, 0)?;
-    setrlimit(Resource::RLIMIT_NOFILE, 32, 32)?;
-    setrlimit(Resource::RLIMIT_DATA, 1 << 30, 1 << 30)?;
+    for (resource, limit) in [
+        (Resource::RLIMIT_CORE, 0),
+        (Resource::RLIMIT_FSIZE, 0),
+        (Resource::RLIMIT_NOFILE, 32),
+        (Resource::RLIMIT_DATA, 1 << 30),
+    ] {
+        setrlimit(resource, limit, limit).with_context(|| format!("cannot limit {resource:?}"))?;
+    }
     Ok(())
 }
 

@@ -41,7 +41,6 @@ chroot "$ROOT" systemctl mask systemd-networkd-wait-online.service \
 KERNEL="$(find "$ROOT/boot" -name 'vmlinuz-*' | sort -V | tail -1)"
 install -m 0644 "$KERNEL" "$OUT/vmlinuz"
 basename "$KERNEL" | sed 's/^vmlinuz-//' > "$OUT/kernel-version"
-rm -rf "$ROOT"/boot/* "$ROOT"/var/cache/apt/archives/*.deb
 
 rm -f "$OUT/root.img" "$OUT/root.qcow2"
 mke2fs -q -t ext4 -d "$ROOT" "$OUT/root.img" 3G

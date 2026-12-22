@@ -1,4 +1,29 @@
 [package]
-name="aegis-daemon"
-version.workspace=true
-edition.workspace=true
+name = "aegis-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Keeps new USB devices off until they are checked and approved"
+
+[lints]
+workspace = true
+
+[dependencies]
+aegis-analysis = { workspace = true }
+aegis-audit = { workspace = true }
+aegis-common = { workspace = true }
+anyhow = { workspace = true }
+clap = { workspace = true }
+getrandom = { workspace = true }
+hex = { workspace = true }
+nix = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
