@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use aegis_common::config;
+use aegis_common::descriptors::clean_text;
 use anyhow::{Context, bail, ensure};
 use landlock::{ABI, Access, AccessFs, Ruleset, RulesetAttr, RulesetStatus};
 use nix::sched::{CloneFlags, unshare};
@@ -25,6 +26,7 @@ use crate::Scan;
 /// The first argument that makes the daemon's program run as a worker.
 pub const ARGUMENT: &str = "scan-worker";
 const MAX_RESULT_BYTES: u64 = 1 << 20;
+const MAX_FINDINGS: usize = 100;
 /// Compiling rules and starting the process is not part of the time for the scan.
 const GRACE: Duration = Duration::from_secs(60);
 
@@ -71,7 +73,20 @@ pub fn run(
     };
     ensure!(status.success(), "the scanner ended with {status}");
     let text = reader.join().expect("the reader does not panic")?;
-    serde_json::from_str(&text).context("the scanner gave no valid result")
+    let mut scan = serde_json::from_str(&text).context("the scanner gave no valid result")?;
+    clean(&mut scan);
+    Ok(scan)
+}
+
+/// A disk may have taken over the scanner, so what it says goes to no terminal unchanged.
+fn clean(scan: &mut Scan) {
+    let report = &mut scan.report;
+    report.error = clean_text(&report.error);
+    report.findings.truncate(MAX_FINDINGS);
+    for finding in &mut report.findings {
+        finding.rule = clean_text(&finding.rule);
+        finding.description = clean_text(&finding.description);
+    }
 }
 
 /// What runs in the new process. `arguments` are those after [`ARGUMENT`].
@@ -122,4 +137,33 @@ fn forbid_files() -> anyhow::Result<()> {
     ensure!(status != RulesetStatus::NotEnforced, "this kernel has no Landlock");
     ensure!(File::open("/").is_err(), "files are still in reach");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use aegis_common::device::{Finding, Outcome, ScanReport};
+
+    use super::*;
+
+    #[test]
+    fn a_hostile_result_cannot_control_the_terminal() {
+        let text = String::from("a\x1b]0;b\x07\nc");
+        let finding = Finding { rule: text.clone(), description: text.clone(), offset: 0 };
+        let mut scan = Scan {
+            report: ScanReport {
+                outcome: Outcome::Findings,
+                bytes_total: 1,
+                bytes_read: 1,
+                findings: vec![finding; 5000],
+                error: text,
+            },
+            samples: vec![],
+        };
+        clean(&mut scan);
+        let report = scan.report;
+        assert_eq!(report.findings.len(), MAX_FINDINGS);
+        for text in [&report.error, &report.findings[0].rule, &report.findings[0].description] {
+            assert!(!text.chars().any(char::is_control), "{text:?}");
+        }
+    }
 }

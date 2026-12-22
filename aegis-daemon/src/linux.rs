@@ -196,11 +196,14 @@ impl Linux {
             device.is_authorized().context("the device was removed")?;
             let now = disk::disks(&device.path)?;
             if now != found {
-                for disk in now.iter().filter(|disk| !found.contains(disk)) {
-                    disk.set_read_only(true).context("the disk cannot be write-protected")?;
-                }
-                found = now;
                 last_change = Instant::now();
+                let mut new = now.iter().filter(|disk| !found.contains(disk));
+                match new.try_for_each(|disk| disk.set_read_only(true)) {
+                    Ok(()) => found = now,
+                    // Linux shows a disk for a moment before anybody can open it.
+                    Err(e) if disk::is_not_ready(&e) && Instant::now() < deadline => {}
+                    Err(e) => return Err(e).context("the disk cannot be write-protected"),
+                }
             }
             let settled = !found.is_empty() && last_change.elapsed() > SETTLED;
             if settled && !disk::has_unfinished_units(&device.path)? {

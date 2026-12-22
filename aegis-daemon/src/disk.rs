@@ -167,6 +167,13 @@ pub fn disks(device: &Path) -> io::Result<Vec<Disk>> {
     Ok(disks)
 }
 
+/// Whether a disk could not be opened because the kernel has not finished adding it: there
+/// is no device node yet, or one without a disk behind it.
+pub fn is_not_ready(error: &io::Error) -> bool {
+    use nix::libc::{ENODEV, ENOENT, ENXIO};
+    matches!(error.raw_os_error(), Some(ENOENT | ENXIO | ENODEV))
+}
+
 /// SCSI units of a device that should have a disk, but do not have one yet.
 pub fn has_unfinished_units(device: &Path) -> io::Result<bool> {
     let entries = match fs::read_dir("/sys/bus/scsi/devices") {

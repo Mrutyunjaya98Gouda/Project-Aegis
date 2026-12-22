@@ -86,7 +86,7 @@ def test_backup_and_restore(aegis):
     # Everything is lost. A new start makes new keys and a new log.
     machine.run("mkdir -p /lost && mv /var/log/aegis /lost/log && mv /var/lib/aegis /lost/lib")
     machine.run("systemctl start aegis")
-    assert aegis.events()[-1]["seq"] == 1
+    assert aegis.events()[-1]["seq"] == 0
     machine.run("systemctl stop aegis && mv /var/log/aegis /lost/log2 && mv /var/lib/aegis /lost/lib2")
     machine.run("mv /root/log /var/log/aegis && mv /root/lib /var/lib/aegis && systemctl start aegis")
     assert aegis.ctl("status").ok

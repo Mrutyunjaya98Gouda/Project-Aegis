@@ -88,7 +88,7 @@ export function DeviceCard({ device, refresh }: { device: Device; refresh: () =>
         {canApprove && isDisk && approve("read_only", "Use read-only")}
         {canApprove && isDisk && approve("read_write", "Use with writing")}
         {canApprove && !isDisk && approve("full", "Switch on")}
-        {status === "approved" && isDisk && button("eject", "Eject")}
+        {(status === "approved" || status === "trusted") && isDisk && button("eject", "Eject")}
         {canApprove && isDisk && button("rescan", "Scan again")}
         {status !== "blocked" && button("block", "Block")}
       </div>

@@ -119,8 +119,9 @@ impl Interface {
             (0x01, ..) => "audio",
             (0x02 | 0x0a, ..) => "network or serial",
             (CLASS_HID, _, 1) => "keyboard",
-            (CLASS_HID, _, 2) => "mouse",
-            // Without a boot protocol, only the report descriptor would tell. It can type.
+            // What it really sends is in a report descriptor, which Linux only reads once
+            // the device is on. It may have keys, whatever is said here.
+            (CLASS_HID, _, 2) => "mouse, may act as a keyboard",
             (CLASS_HID, ..) => "input device, may act as a keyboard",
             (0x06, ..) => "camera or phone",
             (0x07, ..) => "printer",
