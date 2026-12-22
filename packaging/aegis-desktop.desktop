@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Aegis
+Comment=Approve or block USB devices
+Exec=aegis-ui
+Icon=aegis
+Categories=System;Security;
+StartupNotify=true

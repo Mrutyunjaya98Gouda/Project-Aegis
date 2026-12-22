@@ -1,65 +1,136 @@
-# Project Aegis — Zero-Trust USB Security Suite
+# Aegis
 
-Project Aegis is an enterprise-grade USB security daemon and desktop interface designed to prevent malicious USB devices (Rubber Duckies, BadUSB, ransomware mass-storage) from compromising Linux workstations. It enforces a strict zero-trust policy by intercepting devices at the kernel level via `udev` and `sysfs`.
+[![CI](https://github.com/Mrutyunjaya98Gouda/Project-Aegis/actions/workflows/ci.yml/badge.svg)](https://github.com/Mrutyunjaya98Gouda/Project-Aegis/actions/workflows/ci.yml)
 
-## Key Features
-* **Pre-mount Interception**: Enforces a hardware read-only state before the filesystem mounts using sysfs (`/sys/block/.../ro`).
-* **Deep Analysis Pipeline**: Analyzes block device data (first 512KB) using Shannon entropy to detect packed ransomware payloads, and scans for YARA signatures.
-* **ML Keystroke Anomaly Detection (In Development)**: Analyzes the cadence and timing of typing to differentiate a human from a BadUSB executing a pre-programmed payload. (Currently implemented as a heuristic stub).
-* **Dynamic Threat Intelligence (Planned)**: Syncs YARA rules and IOCs from central servers. (Currently stubbed).
-* **HID Spoof Detection**: Identifies mass storage devices that hide malicious keyboard interfaces.
-* **NIST SP 800-53 Audit Logging**: Maintains a tamper-proof event log secured by a cryptographic HMAC-SHA256 chain.
-* **Real-time UI**: A Tauri-based dashboard providing real-time device mapping (D3.js) and status notifications.
+Aegis keeps new USB devices off on Linux until a person approves them. Disks are scanned first,
+while the kernel protects them against writing.
 
-## Architecture
+A keyboard that types by itself, a "disk" that is also a keyboard, or an infected drive gets to do
+nothing before somebody has looked at what it says it is.
 
-The suite consists of four Rust crates:
-1. `aegis-daemon`: The root-level background daemon orchestrating `udev` events, sysfs write-blocking, and analysis.
-2. `aegis-analysis`: The pipeline engine for Entropy, YARA, and ML detection.
-3. `aegis-common`: Shared types, device definitions, IPC protocol, and cryptographic logging.
-4. `aegis-ui`: The Tauri (React/TypeScript) frontend that visualizes the state.
+> **Status: beta.** It was tested with emulated devices only, not with real hardware. There has
+> been no independent security review. [READINESS.md](docs/READINESS.md) shows what is proven and
+> which gates are open.
 
-## Installation (Production)
-
-The project includes an installer that builds the Rust release binaries, configures systemd, sets up `udev` rules, and locks down permissions.
-
-```bash
-sudo bash install/install.sh
+```console
+$ aegisctl list
+0316b29f  TRUSTED  QEMU QEMU USB Keyboard
+          keyboard, 0627:0001, port 1-1, serial 68284-0000:00:03.0-1
+          connected before Aegis was started
+798c0990  QUARANTINED  Maker Gadget
+          disk + keyboard, 1209:0001, port 1-3, serial 1
+          it is a disk and something else: disk, keyboard
+4f4fcfc1  WAITING  QEMU QEMU USB HARDDRIVE
+          disk, 46f4:0001, port 2-2, serial 1-0000:00:03.0-2
+          scan: no rule matched, 64 of 64 MiB read
+$ aegisctl approve 4f4fcfc1               # read-only. To allow writing: --read-write
 ```
 
-**What the installer does:**
-1. Builds `aegis-daemon` in release mode.
-2. Installs the binary to `/usr/local/bin/aegis-daemon`.
-3. Creates a configuration file at `/etc/aegis/aegis.toml` with a newly generated cryptographic HMAC key.
-4. Secures the audit log directory at `/var/log/aegis`.
-5. Loads `udev` rules to `/etc/udev/rules.d/99-aegis.rules`.
-6. Enables and starts the `aegis-daemon` systemd service.
+## How it works
 
-### Uninstallation
-
-```bash
-sudo bash install/install.sh --uninstall
+```mermaid
+flowchart LR
+    new([New device]) --> off[The kernel keeps it off]
+    off --> read{What does it say it is?}
+    read -->|only a hub| on[On]
+    read -->|only a disk| scan[Scan, write-protected] --> offagain[Off again]
+    read -->|keyboard, phone, ...| wait[Waits]
+    read -->|disk and more, or broken| quarantine[Quarantine]
+    offagain -->|no rule matched| wait
+    offagain -->|match, or scan failed| quarantine
+    wait -->|a person approves| same{Still the same device?}
+    quarantine -->|a person accepts the risk| same
+    same -->|yes| on2[On. Disks read-only, unless writing was allowed]
+    same -->|no| quarantine
 ```
 
-## Packaging (.deb)
+- **Denied by the kernel.** Aegis sets the default of every USB controller to "not authorised". If
+  Aegis stops or crashes, new devices stay off.
+- **The scan** reads the raw disk with [YARA](https://virustotal.github.io/yara-x/) rules, in a
+  process without privileges, network or files. The disk is never mounted.
+- **Decisions** are made by root and members of the group `aegis`, on the command line or in the
+  desktop app. A decision is for one connection. The next device in the port is checked again.
+- **The audit log** is a signed hash chain. `aegisctl verify-log` notices changed and missing
+  entries.
 
-To build a Debian package for the daemon (requires `cargo-deb`):
+## What it does not do
+
+- It does not watch a device after the approval. **A device that changes its behaviour later is not
+  caught.**
+- **Devices that are connected when it starts are trusted**, so that it cannot lock out the only
+  keyboard.
+- It is not an antivirus program. Seven rules are included, and compressed, encrypted or fragmented
+  files are missed.
+- **No software can stop a USB Killer**, which destroys hardware with high voltage.
+- Names, serial numbers and IDs are what the device claims. They can be copied.
+
+The [threat model](docs/THREAT-MODEL.md) has the full list, and a test for each promise.
+
+## Quick start
+
+For Ubuntu 22.04 and 24.04 on x86-64, with [Rust](https://rustup.rs) and
+`sudo apt install build-essential dpkg-dev`. **Keep a second way in**, such as SSH, when you try it for the
+first time.
+
 ```bash
-make package-deb
+git clone https://github.com/Mrutyunjaya98Gouda/Project-Aegis
+cd Project-Aegis
+packaging/build-deb.sh
+sudo apt install ./target/debian/aegis_*.deb
+sudo aegisctl status
 ```
-This produces a `.deb` artifact in `target/debian/` that can be distributed to endpoints.
+
+Now plug something in, and run `sudo aegisctl list`. To use it without `sudo`:
+`sudo usermod -aG aegis "$USER"`, then log in again.
+
+To remove it: `sudo apt remove aegis`. USB then works as before.
+
+**Locked out?** Restart with the keyboard plugged in, or start with the kernel parameter
+`aegis.disable`. More in [OPERATION.md](docs/OPERATION.md).
+
+### Desktop app
+
+![The desktop app with a keyboard that waits for a decision](docs/desktop.png)
+
+*The real app with an imitated device.* To build it, also install Node.js 22 and
+`libwebkit2gtk-4.1-dev librsvg2-dev`. Then: `packaging/build-desktop-deb.sh` and
+`sudo apt install ./target/debian/aegis-desktop_*.deb`
+
+## Commands
+
+| Command | |
+|---|---|
+| `aegisctl status` | Does the protection work? Exit status 0 if it does |
+| `aegisctl list` | The connected devices |
+| `aegisctl approve ID` | Switch it on. `--read-write` allows writing, `--accept-risk` is needed in quarantine, `--remember` does it by itself next time |
+| `aegisctl block ID`, `eject ID`, `rescan ID` | |
+| `aegisctl remembered`, `forget KEY` | Devices that need no approval any more |
+| `aegisctl log`, `verify-log` | Show the audit log, or check it for changes |
+| `aegisctl recover` | Bring back the normal behaviour of USB after the service was stopped |
+
+`list`, `status`, `log` and `remembered` have `--json`.
+
+## Evidence
+
+| | |
+|---|---|
+| Tests in a virtual machine | An ordinary Ubuntu in QEMU, with emulated disks, keyboards, hubs and controllers, and with devices written in Python that lie, change or are broken. On both versions, for each change: [tests/vm](tests/vm) |
+| Statements about the kernel | Each has a test: [KERNEL.md](docs/KERNEL.md) |
+| Audit log | Checked by the original program of [Tamper-Evident-Logging-System](https://github.com/Mrutyunjaya98Gouda/Tamper-Evident-Logging-System): [audit-format.sh](tests/audit-format.sh) |
+| Fuzzing | Everything that a device, a program or a changed log can send: [fuzz](fuzz) |
 
 ## Development
 
-A complete Makefile is provided.
+`make` checks, tests and builds the package. `make vm-test` runs the tests in the virtual machine.
+See [CONTRIBUTING.md](CONTRIBUTING.md), and [DECISIONS.md](docs/DECISIONS.md) for the reasons behind
+the design.
 
-```bash
-make help          # Show all available commands
-make run           # Run the full stack (daemon + UI) in dev mode
-make test          # Run all workspace unit tests
-```
+| Directory | |
+|---|---|
+| `aegis-daemon` | The service, `aegisctl`, and the helper for udev |
+| `aegis-analysis` | The scanner |
+| `aegis-audit` | The audit log |
+| `aegis-common` | Devices, descriptors, settings and messages |
+| `aegis-ui` | The desktop app (Tauri, React) |
 
-## Security Considerations
-- **HMAC Key**: The daemon requires a strong, randomly generated HMAC key to ensure audit log integrity. The installer handles this automatically.
-- **Root Privileges**: The daemon must run as root to manipulate sysfs read-only flags and raw block devices.
-- **Polkit**: In a full enterprise environment, you may want to configure PolicyKit to allow non-root users to manage specific daemon interactions if they aren't using the Tauri UI.
+MIT licence. Report security problems as described in [SECURITY.md](SECURITY.md).

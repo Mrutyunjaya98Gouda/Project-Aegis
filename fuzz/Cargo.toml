@@ -1,0 +1,35 @@
+# cargo +nightly fuzz run TARGET
+[package]
+name = "aegis-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+aegis-audit = { path = "../aegis-audit" }
+aegis-common = { path = "../aegis-common" }
+libfuzzer-sys = "0.4"
+serde_json = "1"
+
+[[bin]]
+name = "descriptors"
+path = "fuzz_targets/descriptors.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "audit_line"
+path = "fuzz_targets/audit_line.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "request"
+path = "fuzz_targets/request.rs"
+test = false
+doc = false

@@ -1,0 +1,56 @@
+[Unit]
+Description=Keeps new USB devices off until they are approved
+Documentation=https://github.com/Mrutyunjaya98Gouda/Project-Aegis
+# Keyboards that are connected during the boot must be there before new devices are refused.
+After=systemd-udev-trigger.service systemd-udevd.service local-fs.target
+# The way back in if something goes wrong: start with this kernel parameter.
+ConditionKernelCommandLine=!aegis.disable
+
+[Service]
+Type=notify
+ExecStartPre=+-/sbin/modprobe -a usb-storage uas
+ExecStart=/usr/lib/aegis/aegis-daemon
+Restart=on-failure
+RestartSec=2
+WatchdogSec=120
+OOMScoreAdjust=-900
+
+# No User=root here: systemd then takes CAP_SETUID away, which the scanner needs.
+Group=aegis
+UMask=0077
+RuntimeDirectory=aegis
+RuntimeDirectoryMode=0750
+# After a stop, the udev rules and the next start still need it.
+RuntimeDirectoryPreserve=yes
+StateDirectory=aegis
+StateDirectoryMode=0755
+LogsDirectory=aegis
+LogsDirectoryMode=0700
+
+# SYS_ADMIN is needed for the write protection of disks. The rest is for starting the
+# scanner under another account and for the owner of the socket.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_KILL CAP_CHOWN
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=block-sd r
+DeviceAllow=block-sr r
+DeviceAllow=char-usb_device rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=net ipc uts
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service unshare landlock_create_ruleset landlock_add_rule landlock_restrict_self
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,4 @@
+# Members may approve and block USB devices.
+g aegis - -
+# Runs the scans, and owns nothing.
+u aegis-scan - "Aegis scanner" / /usr/sbin/nologin

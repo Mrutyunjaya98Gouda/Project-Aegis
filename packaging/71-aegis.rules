@@ -1,0 +1,23 @@
+# Protects USB disks before any other program hears of them.
+# Does nothing until the daemon has been started, and after `aegisctl recover`.
+
+ACTION=="remove", GOTO="aegis_end"
+TEST!="/run/aegis/enforcing", GOTO="aegis_end"
+# Not written as SUBSYSTEMS!="usb": that is true if any parent is something else.
+SUBSYSTEM=="block|scsi_generic|bsg", SUBSYSTEMS=="usb", GOTO="aegis_begin"
+GOTO="aegis_end"
+
+LABEL="aegis_begin"
+# If the program fails, this value stays.
+ENV{AEGIS_STATE}="held"
+IMPORT{program}="/usr/lib/aegis/aegis-udev %p"
+
+# Not checked yet: no other account may open it, and no desktop program should mount it.
+ENV{AEGIS_STATE}=="held", OWNER:="root", GROUP:="root", MODE:="0400", TAG-="uaccess", \
+    ENV{UDISKS_IGNORE}="1", ENV{SYSTEMD_READY}="0"
+
+# Raw SCSI commands would get around the write protection of a read-only disk.
+ENV{AEGIS_STATE}=="read-only", SUBSYSTEM=="scsi_generic|bsg", OWNER:="root", GROUP:="root", \
+    MODE:="0400", TAG-="uaccess"
+
+LABEL="aegis_end"

@@ -1,5 +1,4 @@
 pub mod config;
+pub mod descriptors;
 pub mod device;
-pub mod error;
-pub mod ipc;
-pub mod logging;
+pub mod protocol;

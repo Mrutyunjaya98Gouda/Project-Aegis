@@ -1,36 +1,165 @@
-name: Aegis CI
+name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [master]
   pull_request:
-    branches: [ "main" ]
+  schedule:
+    # Faults in dependencies become known without a change here.
+    - cron: "43 4 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build_and_test:
-    runs-on: ubuntu-latest
+  check:
+    name: Lint and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-    - uses: actions/checkout@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: check-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: shellcheck packaging/*.sh tests/audit-format.sh packaging/debian/* tests/vm/build-image.sh
 
-    - name: Install dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y libudev-dev pkg-config
-        sudo apt-get install -y libwebkit2gtk-4.0-dev build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+  dependencies:
+    name: Known faults in dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo install --locked cargo-audit --version 0.23.0
+      - run: cargo audit --deny unsound --deny yanked
+      - run: npm audit --audit-level=low
+        working-directory: aegis-ui
 
-    - name: Set up Rust
-      uses: dtolnay/rust-toolchain@stable
-      with:
-        components: clippy, rustfmt
+  audit-format:
+    name: The original program accepts our audit log
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: format-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: tests/audit-format.sh
 
-    - name: Run Cargo Check
-      run: cargo check --workspace
+  package:
+    name: Package
+    # The oldest system that the package is for. Programs built here also run on newer ones.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: package-${{ runner.os }}-22.04-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: packaging/build-deb.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: target/debian/*.deb
+          if-no-files-found: error
 
-    - name: Run Cargo Test
-      run: cargo test --workspace --verbose
+  desktop:
+    name: Desktop app
+    # As for the package of the daemon.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: aegis-ui/package-lock.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: desktop-${{ runner.os }}-22.04-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev xvfb xauth
+      - run: packaging/build-desktop-deb.sh
+      - run: cargo clippy --locked --all-targets -p aegis-ui -- -D warnings
+      - run: node_modules/.bin/playwright install --with-deps chromium
+        working-directory: aegis-ui
+      - run: npm test
+        working-directory: aegis-ui
+      - name: The real program, with an imitated daemon
+        run: sudo xvfb-run -a aegis-ui/tests/desktop-smoke.py target/release/aegis-ui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-package
+          path: target/debian/*.deb
+          if-no-files-found: error
 
-    - name: Run Cargo Clippy
-      run: cargo clippy --workspace -- -D warnings
+  vm:
+    name: Devices in a virtual machine (${{ matrix.suite }}, ${{ matrix.tests }})
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [jammy, noble]
+        tests: [kernel, devices, hostile, lifecycle]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: target/debian
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils mmdebstrap e2fsprogs fdisk python3-pytest
+          # Used if the runner has it. The tests also work without.
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - run: sudo SUITE=${{ matrix.suite }} tests/vm/build-image.sh "$PWD/target/vm/${{ matrix.suite }}"
+      - run: python3 -m pytest -v tests/vm/test_${{ matrix.tests }}.py --basetemp="$PWD/target/vm-run"
+        env:
+          SUITE: ${{ matrix.suite }}
+      - if: failure()
+        run: tail -n 60 target/vm-run/vm*/console.log target/vm-run/vm*/qemu.log

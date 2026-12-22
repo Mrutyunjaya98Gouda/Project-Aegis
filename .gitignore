@@ -1,4 +1,12 @@
 target/
-aegis-ui/node_modules/
+node_modules/
 aegis-ui/dist/
-aegis-ui/src-tauri/target/
+aegis-ui/test-results/
+aegis-ui/src-tauri/gen/
+__pycache__/
+*.pyc
+fuzz/target/
+fuzz/artifacts/
+fuzz/corpus/
+fuzz/coverage/
+*.cdx.json
