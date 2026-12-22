@@ -190,9 +190,14 @@ def test_a_disk_pulled_out_during_the_scan_is_not_clean(aegis, plugged, disk):
     time.sleep(1)
     plugged.unplug(name)
     aegis.wait_gone(PORT)
-    events = aegis.events(3)
-    assert events[0]["event"] == "device_removed" and events[0]["metadata"]["while_busy"] is True
-    assert "scan_finished" not in [e["event"] for e in events[:2]]
+    removed, before = aegis.events(2)
+    assert removed["event"] == "device_removed"
+    # Either Aegis hears of the removal first, or the scan runs into a read error first.
+    if not removed["metadata"]["while_busy"]:
+        assert before["event"] == "scan_finished"
+        assert before["metadata"]["outcome"] == "failed"
+    else:
+        assert before["event"] != "scan_finished"
     # Still the same process, and the next disk is scanned.
     assert aegis.machine.out("systemctl show -P MainPID aegis") == pid
     plugged(disk("next.img"))
