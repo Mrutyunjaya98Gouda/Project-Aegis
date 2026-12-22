@@ -8,7 +8,7 @@ ARCH="$(dpkg --print-architecture)"
 OUT=target/debian-desktop
 ROOT="$OUT/root"
 
-(cd aegis-ui && npm ci --no-fund --no-audit && npm run build)
+(cd aegis-ui && npm ci --ignore-scripts --no-fund --no-audit && npm run build)
 cargo build --release --locked -p aegis-ui --features bundled
 
 rm -rf "$ROOT"

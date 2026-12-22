@@ -8,7 +8,7 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM || undefined },
   },
   webServer: {
-    command: "npx vite preview --port 4173 --strictPort",
+    command: "node_modules/.bin/vite preview --port 4173 --strictPort",
     url: "http://localhost:4173",
   },
 });

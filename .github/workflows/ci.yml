@@ -120,7 +120,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev xvfb xauth
       - run: packaging/build-desktop-deb.sh
       - run: cargo clippy --locked --all-targets -p aegis-ui -- -D warnings
-      - run: npx playwright install --with-deps chromium
+      - run: node_modules/.bin/playwright install --with-deps chromium
         working-directory: aegis-ui
       - run: npm test
         working-directory: aegis-ui
