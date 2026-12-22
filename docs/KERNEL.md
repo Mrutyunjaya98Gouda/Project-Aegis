@@ -19,7 +19,9 @@ of Ubuntu 22.04 (5.15) and 24.04 (6.8).
 | Raw SCSI commands through `/dev/sg*` ignore `BLKROSET` | A limit. Aegis gives these nodes to root only |
 | A changed card in a reader gets a new `diskseq` | A changed card is scanned again |
 
-Two more facts have no test of their own. A disk is in sysfs for a moment before it can be opened,
-so opening it is tried again. And udev creates the device node of a disk only after its rules
-have run. The rules set the write protection, so other programs hear of a disk when it is
-protected.
+Two more facts have no test of their own:
+- A disk is in sysfs for a moment before it can be opened, so Aegis tries again. CI showed that on
+  5.15.
+- Linux creates the node of a new disk for root only. udev opens it to others and tells programs
+  about it after its rules have run, and those rules set the write protection. In between, a
+  program of root could write.

@@ -87,6 +87,7 @@ class Machine:
         self.kernel_args = kernel_args
         self.names = 0
         self.prelude = ""
+        self.connected = []
         self.overlay = self.workdir / "root.qcow2"
         subprocess.run(
             ["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
@@ -161,6 +162,7 @@ class Machine:
         except subprocess.TimeoutExpired:
             pass
         self.stop()
+        self.connected.clear()
         return self.start()
 
     # Commands inside the machine
@@ -221,6 +223,7 @@ class Machine:
     def plug(self, driver, port, bus="xhci.0", **options):
         name = self._name("dev")
         self.qmp.call("device_add", driver=driver, id=name, bus=bus, port=str(port), **options)
+        self.connected.append(name)
         return name
 
     def plug_disk(self, image, port, driver="usb-storage", bus="xhci.0", bps=None, **options):
@@ -266,6 +269,8 @@ class Machine:
             self.qmp.call("query-status")
             if any(e["event"] == "DEVICE_DELETED" and e["data"].get("device") == name
                    for e in self.qmp.events):
+                if name in self.connected:
+                    self.connected.remove(name)
                 return
             time.sleep(0.05)
         raise TimeoutError(f"{name} was not removed")

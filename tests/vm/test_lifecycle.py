@@ -13,6 +13,16 @@ def aegis(plain):
     return Aegis(plain)
 
 
+@pytest.fixture(autouse=True)
+def independent(aegis):
+    """Keeps one test from being the reason that the next one fails."""
+    # The tests start the service more often than systemd allows in such a short time.
+    aegis.machine.run("systemctl reset-failed aegis", check=False)
+    yield
+    for name in list(aegis.machine.connected):
+        aegis.machine.unplug(name)
+
+
 @pytest.fixture
 def check_normal(aegis, disk):
     """USB behaves as if Aegis had never been there."""
