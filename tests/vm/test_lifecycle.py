@@ -1,5 +1,7 @@
 """Installing, stopping, upgrading, recovering and removing."""
 
+import json
+
 import pytest
 from conftest import MIB, Aegis
 
@@ -62,6 +64,34 @@ def test_install_twice_and_upgrade(aegis, disk):
     assert "device_approved" in [e["event"] for e in aegis.events()]
     for name in (approved, waiting):
         machine.unplug(name)
+
+
+def test_going_back_to_the_older_version(aegis):
+    machine = aegis.machine
+    machine.run("mountpoint -q /mnt || mount -o ro /dev/vdb /mnt")
+    entries = len(aegis.events(1000))
+    aegis.install("newer.deb")
+    aegis.install("aegis.deb")
+    assert machine.out("dpkg-query -W -f '${Version}' aegis") != "99.0"
+    assert aegis.ctl("status").ok
+    assert len(aegis.events(1000)) > entries
+    assert aegis.ctl("verify-log").ok
+
+
+def test_backup_and_restore(aegis):
+    """As described in docs/OPERATION.md."""
+    machine = aegis.machine
+    machine.run("systemctl stop aegis && cp -a /var/log/aegis /root/log && cp -a /var/lib/aegis /root/lib")
+    newest = json.loads(machine.out("tail -n 1 /root/log/audit.jsonl"))["seq"]
+    # Everything is lost. A new start makes new keys and a new log.
+    machine.run("mkdir -p /lost && mv /var/log/aegis /lost/log && mv /var/lib/aegis /lost/lib")
+    machine.run("systemctl start aegis")
+    assert aegis.events()[-1]["seq"] == 1
+    machine.run("systemctl stop aegis && mv /var/log/aegis /lost/log2 && mv /var/lib/aegis /lost/lib2")
+    machine.run("mv /root/log /var/log/aegis && mv /root/lib /var/lib/aegis && systemctl start aegis")
+    assert aegis.ctl("status").ok
+    assert aegis.events()[0]["seq"] > newest
+    assert aegis.ctl("verify-log").ok
 
 
 def test_a_disk_plugged_in_while_the_daemon_is_stopped_stays_off(aegis, disk):

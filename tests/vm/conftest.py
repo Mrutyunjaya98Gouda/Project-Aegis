@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -44,9 +45,37 @@ def plain(tmp_path_factory, packages):
     """The machine without Aegis."""
     machine = Machine(IMAGE, tmp_path_factory.mktemp("vm"), extra_disk=packages)
     try:
-        yield machine.start()
+        machine.start()
+        if COVERAGE:
+            prepare_coverage(machine)
+        yield machine
+        if COVERAGE:
+            collect_coverage(machine)
     finally:
         machine.stop()
+
+
+# A directory for the coverage of programs that were built for that, see tests/coverage.sh.
+COVERAGE = os.environ.get("AEGIS_COVERAGE")
+PROFILES = "/var/lib/aegis-coverage"
+
+
+def prepare_coverage(machine):
+    machine.run(f"mkdir -m 1777 {PROFILES}; mkdir -p /etc/systemd/system/aegis.service.d")
+    machine.write_file(
+        "/etc/systemd/system/aegis.service.d/coverage.conf",
+        f"[Service]\nEnvironment=LLVM_PROFILE_FILE={PROFILES}/%%4m.profraw\n"
+        f"ReadWritePaths={PROFILES}\n",
+    )
+    machine.prelude = f"export LLVM_PROFILE_FILE={PROFILES}/%4m.profraw\n"
+
+
+def collect_coverage(machine):
+    machine.run("systemctl stop aegis", check=False)
+    profiles = machine.out(f"tar -C {PROFILES} -cz . | base64 -w0")
+    target = Path(COVERAGE, f"{machine.workdir.name}-{os.getpid()}")
+    target.mkdir(parents=True)
+    subprocess.run(["tar", "-xz", "-C", target], input=base64.b64decode(profiles), check=True)
 
 
 @pytest.fixture(scope="module")

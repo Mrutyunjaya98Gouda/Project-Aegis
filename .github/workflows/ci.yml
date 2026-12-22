@@ -8,6 +8,7 @@ on:
     # Faults in dependencies become known without a change here.
     - cron: "43 4 * * 1"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

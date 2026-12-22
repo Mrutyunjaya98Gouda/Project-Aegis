@@ -86,6 +86,7 @@ class Machine:
         self.extra_disk = extra_disk
         self.kernel_args = kernel_args
         self.names = 0
+        self.prelude = ""
         self.overlay = self.workdir / "root.qcow2"
         subprocess.run(
             ["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
@@ -166,7 +167,7 @@ class Machine:
 
     def run(self, script, check=True, timeout=180, user=None):
         """Runs a shell script as root, or as `user`."""
-        command = ["/bin/bash", "-c", script]
+        command = ["/bin/bash", "-c", self.prelude + script]
         if user:
             command = ["/usr/sbin/runuser", "-u", user, "--"] + command
         pid = self.qga.call("guest-exec", path=command[0], arg=command[1:],
