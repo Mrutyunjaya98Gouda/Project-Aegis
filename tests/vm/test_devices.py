@@ -231,6 +231,12 @@ def test_a_changed_card_in_a_reader_is_checked_again(aegis, plugged, disk):
     machine.change_card(reader, second)
     # Even before the daemon reacts, the new card is protected.
     device = aegis.wait(PORT, "quarantined")
+    if device["scan"]["outcome"] == "failed":
+        # Aegis was fast enough to look while there was no card in the reader.
+        assert machine.disks() == []
+        aegis.ctl(f"rescan {device['id']}")
+        device = aegis.wait(PORT, "quarantined")
+    assert device["scan"]["outcome"] == "findings"
     assert device["scan"]["bytes_total"] == 80 * MIB
     assert machine.disks() == []
     assert "disk_changed" in [e["event"] for e in aegis.events(5)]

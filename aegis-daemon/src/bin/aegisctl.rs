@@ -2,11 +2,10 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
 
 use aegis_common::descriptors::labels;
 use aegis_common::device::{Access, Device, Outcome, ScanReport, Status};
-use aegis_common::protocol::{Request, Response, SOCKET, call};
+use aegis_common::protocol::{Request, Response};
 use aegis_daemon::audit::{KEY_DIRECTORY, LOG_FILE};
 use anyhow::{Context, bail};
 use clap::{Args, Parser, Subcommand};
@@ -93,28 +92,7 @@ fn main() -> ExitCode {
 }
 
 fn ask(request: &Request) -> anyhow::Result<Response> {
-    let timeout = Duration::from_secs(match request {
-        // The device is switched on, and samples of a disk are read again.
-        Request::Approve { .. } => 180,
-        _ => 30,
-    });
-    let response = call(Path::new(SOCKET), request, timeout).map_err(|e| {
-        let hint = match e.kind() {
-            std::io::ErrorKind::PermissionDenied => {
-                "you are not in the group aegis. An administrator can add you: \
-                 sudo usermod -aG aegis NAME. Then log in again"
-            }
-            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
-                "Aegis is not running. See: systemctl status aegis"
-            }
-            _ => "no answer from Aegis",
-        };
-        anyhow::Error::new(e).context(hint)
-    })?;
-    match response {
-        Response::Error { message } => bail!(message),
-        response => Ok(response),
-    }
+    aegis_common::protocol::ask(request).map_err(anyhow::Error::msg)
 }
 
 fn unexpected<T>() -> anyhow::Result<T> {

@@ -112,6 +112,30 @@ pub fn call(socket: &Path, request: &Request, timeout: Duration) -> std::io::Res
     Ok(serde_json::from_str(&line)?)
 }
 
+/// Asks the running daemon. An error is a sentence for the person who asked.
+pub fn ask(request: &Request) -> Result<Response, String> {
+    let timeout = Duration::from_secs(match request {
+        // The device is switched on, and samples of a disk are read again.
+        Request::Approve { .. } => 180,
+        _ => 30,
+    });
+    match call(Path::new(SOCKET), request, timeout) {
+        Ok(Response::Error { message }) => Err(message),
+        Ok(response) => Ok(response),
+        Err(e) => Err(match e.kind() {
+            std::io::ErrorKind::PermissionDenied => {
+                "you are not in the group aegis. An administrator can add you: \
+                 sudo usermod -aG aegis NAME. Then log in again"
+                    .into()
+            }
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
+                "Aegis is not running. See: systemctl status aegis".into()
+            }
+            _ => format!("no answer from Aegis: {e}"),
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

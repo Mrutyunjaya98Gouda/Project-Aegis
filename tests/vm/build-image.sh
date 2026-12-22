@@ -15,6 +15,7 @@ trap 'rm -rf "$ROOT"' EXIT
 PACKAGES=(
     systemd systemd-sysv udev dbus kmod util-linux fdisk e2fsprogs mount
     linux-image-virtual      # an ordinary kernel, not one configured for the tests
+    initramfs-tools          # 22.04 has the driver of the virtual disk as a module
     qemu-guest-agent         # how the tests run commands in the machine
     udisks2                  # the service behind desktop automounting
     python3-minimal libpython3-stdlib
@@ -40,6 +41,7 @@ chroot "$ROOT" systemctl mask systemd-networkd-wait-online.service \
 
 KERNEL="$(find "$ROOT/boot" -name 'vmlinuz-*' | sort -V | tail -1)"
 install -m 0644 "$KERNEL" "$OUT/vmlinuz"
+install -m 0644 "${KERNEL/vmlinuz-/initrd.img-}" "$OUT/initrd"
 basename "$KERNEL" | sed 's/^vmlinuz-//' > "$OUT/kernel-version"
 
 rm -f "$OUT/root.img" "$OUT/root.qcow2"

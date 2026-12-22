@@ -69,6 +69,16 @@ class _JsonSocket:
                 return reply["return"]
 
 
+    def pass_fd(self, sock, name):
+        """Gives QEMU an open connection."""
+        message = json.dumps({"execute": "getfd", "arguments": {"fdname": name}}).encode()
+        socket.send_fds(self.sock, [message + b"\n"], [sock.fileno()])
+        while "return" not in (reply := self.read()):
+            if "error" in reply:
+                raise RuntimeError(reply["error"]["desc"])
+            self.events.append(reply)
+
+
 class Machine:
     def __init__(self, image_dir, workdir, extra_disk=None, kernel_args=""):
         self.image_dir = Path(image_dir)
@@ -97,6 +107,7 @@ class Machine:
             "qemu-system-x86_64", "-machine", "q35", "-accel", accel, "-cpu", "max",
             "-smp", "2", "-m", "2048", "-display", "none", "-nodefaults", "-no-reboot",
             "-kernel", str(self.image_dir / "vmlinuz"),
+            "-initrd", str(self.image_dir / "initrd"),
             "-append", f"root=/dev/vda rw console=ttyS0 quiet {self.kernel_args}",
             "-drive", f"file={self.overlay},if=virtio,format=qcow2,cache=unsafe",
             "-serial", f"file:{self.workdir}/console.log",
