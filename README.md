@@ -14,12 +14,16 @@ nothing before somebody has looked at what it says it is.
 
 ```console
 $ aegisctl list
-feb863da  TRUSTED  QEMU QEMU USB Keyboard
+0316b29f  TRUSTED  QEMU QEMU USB Keyboard
           keyboard, 0627:0001, port 1-1, serial 68284-0000:00:03.0-1
-2b1c9f04  WAITING  QEMU QEMU USB HARDDRIVE
+          connected before Aegis was started
+798c0990  QUARANTINED  Maker Gadget
+          disk + keyboard, 1209:0001, port 1-3, serial 1
+          it is a disk and something else: disk, keyboard
+4f4fcfc1  WAITING  QEMU QEMU USB HARDDRIVE
           disk, 46f4:0001, port 2-2, serial 1-0000:00:03.0-2
           scan: no rule matched, 64 of 64 MiB read
-$ aegisctl approve 2b1c9f04               # read-only. To allow writing: --read-write
+$ aegisctl approve 4f4fcfc1               # read-only. To allow writing: --read-write
 ```
 
 ## How it works

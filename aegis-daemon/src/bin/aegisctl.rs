@@ -152,7 +152,10 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
                 } else {
                     println!(
                         "{}  {}  {}: {}",
-                        entry.time, entry.actor, entry.event, entry.description
+                        utc(entry.time),
+                        entry.actor,
+                        entry.event,
+                        entry.description
                     );
                     println!("    {}", entry.metadata);
                 }
@@ -200,6 +203,24 @@ fn access_text(access: Access) -> &'static str {
         Access::ReadWrite => "read and write",
         Access::Full => "full",
     }
+}
+
+/// Seconds since 1970 as a date and time.
+fn utc(seconds: u64) -> String {
+    let (days, time) = (seconds / 86400, seconds % 86400);
+    // Counted in years that start in March, so that a leap day comes last. From
+    // "chrono-Compatible Low-Level Date Algorithms" by Howard Hinnant.
+    let days = days + 719_468;
+    let (era, day_of_era) = (days / 146_097, days % 146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    let (hour, minute, second) = (time / 3600, time / 60 % 60, time % 60);
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
 }
 
 fn print_device(device: &Device) {
@@ -301,5 +322,25 @@ fn verify_log(file: &Path, public_key: Option<&Path>) -> anyhow::Result<ExitCode
     } else {
         println!("The log was changed or damaged. {} entries were read.", result.size);
         Ok(ExitCode::FAILURE)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::utc;
+
+    #[test]
+    fn dates_are_right() {
+        for (seconds, text) in [
+            (0, "1970-01-01 00:00:00 UTC"),
+            (951_782_399, "2000-02-28 23:59:59 UTC"),
+            (951_782_400, "2000-02-29 00:00:00 UTC"),
+            (1_709_251_200, "2024-03-01 00:00:00 UTC"),
+            (1_797_980_930, "2026-12-22 23:08:50 UTC"),
+            (4_107_542_399, "2100-02-28 23:59:59 UTC"),
+            (4_107_542_400, "2100-03-01 00:00:00 UTC"),
+        ] {
+            assert_eq!(utc(seconds), text);
+        }
     }
 }
