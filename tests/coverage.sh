@@ -10,7 +10,10 @@ export CARGO_TARGET_DIR="$PWD/target/coverage"
 PROFILES="$CARGO_TARGET_DIR/profiles"
 mkdir -p "$PROFILES"
 find "$PROFILES" -name '*.profraw' -delete
-export RUSTFLAGS="-C instrument-coverage"
+# Only for the crates here. The search engine would become many times slower.
+printf '#!/bin/sh\nexec "$@" -C instrument-coverage\n' > "$CARGO_TARGET_DIR/rustc-with-coverage"
+chmod +x "$CARGO_TARGET_DIR/rustc-with-coverage"
+export RUSTC_WORKSPACE_WRAPPER="$CARGO_TARGET_DIR/rustc-with-coverage"
 export LLVM_PROFILE_FILE="$PROFILES/unit-%4m.profraw"
 
 cargo build --release --locked -p aegis-daemon

@@ -57,13 +57,13 @@ def plain(tmp_path_factory, packages):
 
 # A directory for the coverage of programs that were built for that, see tests/coverage.sh.
 COVERAGE = os.environ.get("AEGIS_COVERAGE")
-PROFILES = "/var/lib/aegis-coverage"
+PROFILES = "/var/lib/coverage-profiles"
 
 
 def prepare_coverage(machine):
-    machine.run(f"mkdir -m 1777 {PROFILES}; mkdir -p /etc/systemd/system/aegis.service.d")
+    machine.run(f"mkdir -m 1777 {PROFILES}; mkdir -p /etc/systemd/system/service.d")
     machine.write_file(
-        "/etc/systemd/system/aegis.service.d/coverage.conf",
+        "/etc/systemd/system/service.d/coverage.conf",
         f"[Service]\nEnvironment=LLVM_PROFILE_FILE={PROFILES}/%%4m.profraw\n"
         f"ReadWritePaths={PROFILES}\n",
     )
