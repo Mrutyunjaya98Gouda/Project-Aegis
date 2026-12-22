@@ -25,7 +25,7 @@ aegis-analysis = { path = "aegis-analysis" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 ed25519-dalek = { version = "3", features = ["pem", "pkcs8"] }
-getrandom = { version = "0.3", features = ["std"] }
+getrandom = { version = "0.4", features = ["std"] }
 hex = "0.4"
 hmac = "0.13"
 landlock = "0.4"
