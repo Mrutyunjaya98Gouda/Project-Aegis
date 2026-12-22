@@ -410,7 +410,8 @@ impl System for Linux {
     fn prepare_eject(&self, key: &Key) -> anyhow::Result<()> {
         let device = UsbDevice::reopen(key)?;
         for disk in disk::disks(&device.path)? {
-            disk.check_unused().with_context(|| format!("{} is in use, unmount it first", disk.name))?;
+            disk.check_unused()
+                .with_context(|| format!("{} is in use, unmount it first", disk.name))?;
             disk.flush()?;
         }
         Ok(())

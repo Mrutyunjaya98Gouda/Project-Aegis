@@ -153,7 +153,9 @@ pub fn clean_text(text: &str) -> String {
         .chars()
         .take(128)
         .map(|c| match c {
-            '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' => '\u{fffd}',
+            '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' => {
+                '\u{fffd}'
+            }
             '\u{feff}' => '\u{fffd}',
             c if c.is_control() => '\u{fffd}',
             c => c,
@@ -172,7 +174,10 @@ mod tests {
 
     fn disk() -> Vec<u8> {
         let digits: String = QEMU_DISK.split_whitespace().collect();
-        (0..digits.len()).step_by(2).map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap()).collect()
+        (0..digits.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
+            .collect()
     }
 
     fn device(class: u8, configurations: &[&[(u8, u8, u8)]]) -> Vec<u8> {
@@ -237,7 +242,10 @@ mod tests {
 
     #[test]
     fn text_from_a_device_cannot_control_a_terminal() {
-        assert_eq!(clean_text(" Disk\u{1b}[2J\u{202e}gpj\u{7} "), "Disk\u{fffd}[2J\u{fffd}gpj\u{fffd}");
+        assert_eq!(
+            clean_text(" Disk\u{1b}[2J\u{202e}gpj\u{7} "),
+            "Disk\u{fffd}[2J\u{fffd}gpj\u{fffd}"
+        );
         assert_eq!(clean_text("Zo\u{eb} \u{1f600}"), "Zo\u{eb} \u{1f600}");
         assert_eq!(clean_text(&"x".repeat(500)).len(), 128);
     }

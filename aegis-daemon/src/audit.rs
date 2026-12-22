@@ -66,7 +66,12 @@ impl Audit {
         let keys = Keys::load_or_create(&self.keys)?;
         if !self.path.exists() && !self.head_path(&self.path).exists() {
             self.log = Some(Log::create(&self.path, keys)?);
-            return self.record("audit_log_started", "aegis", "A new audit log was started", object([]));
+            return self.record(
+                "audit_log_started",
+                "aegis",
+                "A new audit log was started",
+                object([]),
+            );
         }
         let mut recent = VecDeque::new();
         match Log::open(&self.path, keys, |entry| {
@@ -88,9 +93,11 @@ impl Audit {
                     "The audit log failed its verification and was kept as {}. {problem}",
                     kept.display()
                 ));
-                self.start_after(&kept, "The previous audit log failed its verification", vec![
-                    ("problem", problem.into()),
-                ])
+                self.start_after(
+                    &kept,
+                    "The previous audit log failed its verification",
+                    vec![("problem", problem.into())],
+                )
             }
             Err(e) => Err(e),
         }
@@ -169,11 +176,15 @@ impl Audit {
         let id = log.head().log_id.clone();
         drop(log);
         let kept = self.move_away()?;
-        self.start_after(&kept, "The previous audit log was full", vec![
-            ("previous_log_id", id.into()),
-            ("previous_entries", size.into()),
-            ("previous_root", hex::encode(root).into()),
-        ])
+        self.start_after(
+            &kept,
+            "The previous audit log was full",
+            vec![
+                ("previous_log_id", id.into()),
+                ("previous_entries", size.into()),
+                ("previous_root", hex::encode(root).into()),
+            ],
+        )
     }
 
     pub fn entries(&self) -> u64 {

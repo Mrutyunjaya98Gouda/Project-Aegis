@@ -151,8 +151,9 @@ impl Head {
     }
 
     pub fn signature_is_valid(&self, public_key: &VerifyingKey) -> bool {
-        Signature::from_slice(&self.signature)
-            .is_ok_and(|signature| public_key.verify_strict(&self.signed_bytes(), &signature).is_ok())
+        Signature::from_slice(&self.signature).is_ok_and(|signature| {
+            public_key.verify_strict(&self.signed_bytes(), &signature).is_ok()
+        })
     }
 
     pub fn to_line(&self) -> String {

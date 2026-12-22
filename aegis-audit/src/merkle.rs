@@ -17,7 +17,8 @@ fn node(left: &Hash, right: &Hash) -> Hash {
 
 impl RootBuilder {
     pub fn add(&mut self, entry_hash: &Hash) {
-        let mut subtree = Sha256::new().chain_update([0]).chain_update(entry_hash).finalize().into();
+        let mut subtree =
+            Sha256::new().chain_update([0]).chain_update(entry_hash).finalize().into();
         for _ in 0..self.size.trailing_ones() {
             let left = self.subtrees.pop().expect("one subtree for each set bit");
             subtree = node(&left, &subtree);

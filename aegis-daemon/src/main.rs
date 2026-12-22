@@ -1,17 +1,20 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use aegis_analysis::worker;
-use aegis_common::config::{CONFIG_FILE, Config};
+use aegis_common::config::{CONFIG_FILE, Config, Policy};
 use aegis_common::protocol::SOCKET;
 use aegis_daemon::audit::{Audit, KEY_DIRECTORY, LOG_FILE};
+use aegis_daemon::grant::Grants;
 use aegis_daemon::guard::Guard;
 use aegis_daemon::linux::{Linux, check_kernel};
 use aegis_daemon::remembered::{self, Store};
 use aegis_daemon::uevent::Events;
+use aegis_daemon::usb::Key;
 use aegis_daemon::{notify::notify, server, usb};
 use anyhow::{Context, bail, ensure};
 use nix::sys::signal::{SigSet, Signal};
@@ -21,6 +24,9 @@ use nix::unistd::{Gid, Uid, User};
 const SCANNER: &str = "aegis-scan";
 /// How often to look at the devices if nothing seems to happen.
 const INTERVAL: Duration = Duration::from_secs(2);
+/// The daemon belongs to the boot if it is started within this time.
+const BOOT: Duration = Duration::from_secs(180);
+const BOOT_LIMIT: Duration = Duration::from_secs(30);
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -65,9 +71,35 @@ fn scanner() -> anyhow::Result<(Uid, Gid)> {
     }
 }
 
+/// During the boot, gives Linux the time to find all devices that are connected.
+fn wait_for_boot_devices(quiet: Duration) -> anyhow::Result<()> {
+    let uptime = fs::read_to_string("/proc/uptime")?;
+    let uptime: f64 = uptime.split(' ').next().unwrap_or_default().parse()?;
+    if uptime > BOOT.as_secs_f64() || Grants::default().is_enforcing() {
+        return Ok(());
+    }
+    let start = Instant::now();
+    let find = || Ok::<_, std::io::Error>(usb::devices()?.into_iter().map(|d| d.key).collect());
+    let mut known: BTreeSet<Key> = find()?;
+    let mut last_change = start;
+    // Something that connects again and again must not keep the protection off for ever.
+    while last_change.elapsed() < quiet && start.elapsed() < BOOT_LIMIT {
+        thread::sleep(Duration::from_millis(100));
+        let now = find()?;
+        if now != known {
+            (known, last_change) = (now, Instant::now());
+        }
+    }
+    Ok(())
+}
+
 fn run() -> anyhow::Result<()> {
     ensure!(nix::unistd::geteuid().is_root(), "the daemon must run as root");
     check_kernel()?;
+    let config = Config::load(Path::new(CONFIG_FILE)).map_err(anyhow::Error::msg);
+    let settle =
+        config.as_ref().map_or(Policy::default().boot_settle_secs, |c| c.policy.boot_settle_secs);
+    wait_for_boot_devices(Duration::from_secs(settle))?;
     // Before everything that can fail. Without a working daemon, new devices stay off.
     usb::deny_new_devices().context("cannot refuse new USB devices")?;
 
@@ -77,7 +109,7 @@ fn run() -> anyhow::Result<()> {
     signals.add(Signal::SIGINT);
     signals.thread_block()?;
 
-    let config = Config::load(Path::new(CONFIG_FILE)).map_err(anyhow::Error::msg)?;
+    let config = config?;
     let rules = check()?;
     let mut audit =
         Audit::new(Path::new(LOG_FILE), Path::new(KEY_DIRECTORY), config.audit.max_size_mib << 20);

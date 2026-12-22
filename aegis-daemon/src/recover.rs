@@ -23,7 +23,11 @@ pub fn recover(connected: bool) -> anyhow::Result<()> {
         for device in usb::devices()? {
             if !device.is_authorized()? {
                 device.write("authorized", "1").with_context(|| device.key.port.clone())?;
-                println!("Switched on: {} {}", device.key.port, device.read("product").unwrap_or_default());
+                println!(
+                    "Switched on: {} {}",
+                    device.key.port,
+                    device.read("product").unwrap_or_default()
+                );
             }
         }
     }

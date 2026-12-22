@@ -24,7 +24,9 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Integrity(problems) => write!(f, "the audit log was changed: {}", problems.join(" ")),
+            Error::Integrity(problems) => {
+                write!(f, "the audit log was changed: {}", problems.join(" "))
+            }
             Error::Unsupported(what) => f.write_str(what),
             Error::Io(e) => write!(f, "the audit log cannot be used: {e}"),
         }
@@ -342,7 +344,8 @@ impl Log {
         if line.len() > MAX_LINE_BYTES {
             return Err(Error::Unsupported("the entry is larger than 1 MB"));
         }
-        if let Err(e) = file.write_all_at(line.as_bytes(), self.end).and_then(|()| file.sync_all()) {
+        if let Err(e) = file.write_all_at(line.as_bytes(), self.end).and_then(|()| file.sync_all())
+        {
             file.set_len(self.end)?;
             return Err(e.into());
         }

@@ -5,6 +5,7 @@ is emulated in software, which is slower but behaves the same.
 """
 
 import base64
+import contextlib
 import dataclasses
 import json
 import os
@@ -226,8 +227,22 @@ class Machine:
             name = self.plug("usb-uas", port, bus=bus)
             self.qmp.call("device_add", driver="scsi-hd", id=self._name("lun"),
                           bus=f"{name}.0", drive=drive, **options)
+            # Only now does the machine see it, together with its disk.
+            self.qmp.call("qom-set", path=f"/machine/peripheral/{name}", property="attached", value=True)
             return name
         return self.plug(driver, port, bus=bus, drive=drive, **options)
+
+    def change_card(self, name, image):
+        """Puts another card into a reader that was plugged in with `removable=True`."""
+        node = self._name("disk")
+        self.qmp.call("blockdev-add", node_name=node, driver="raw",
+                      file={"driver": "file", "filename": str(image)})
+        medium = f"/machine/peripheral/{name}/{name}.0/legacy[0]"
+        self.qmp.call("blockdev-open-tray", id=medium, force=True)
+        self.qmp.call("blockdev-remove-medium", id=medium)
+        time.sleep(3)  # as long as a person needs, and longer than Linux looks away
+        self.qmp.call("blockdev-insert-medium", id=medium, node_name=node)
+        self.qmp.call("blockdev-close-tray", id=medium)
 
     def unplug(self, name):
         """Pulls a device out, and waits until QEMU has let go of it."""
@@ -241,6 +256,16 @@ class Machine:
                 return
             time.sleep(0.05)
         raise TimeoutError(f"{name} was not removed")
+
+    @contextlib.contextmanager
+    def second_controller(self):
+        """Adds a USB controller while the machine runs. Works once for each start."""
+        count = "test $(ls -d /sys/bus/usb/devices/usb* | wc -l) = "
+        self.qmp.call("device_add", driver="qemu-xhci", id="second", bus="dock")
+        self.wait(count + "4")
+        yield "second.0"
+        self.qmp.call("device_del", id="second")
+        self.wait(count + "2")
 
     def sysfs(self, port):
         """The sysfs name of the device in a port of the built-in controller, or None.

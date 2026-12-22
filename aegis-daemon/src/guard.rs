@@ -373,7 +373,10 @@ impl Guard {
 
     fn add(self: &Arc<Self>, state: &mut State, key: Key, is_on: bool) {
         if is_on && let Err(e) = self.system.switch_off(&key) {
-            tracing::error!(port = key.port, "cannot switch off a device that was not approved: {e}");
+            tracing::error!(
+                port = key.port,
+                "cannot switch off a device that was not approved: {e}"
+            );
         }
         // It was removed again already. If not, the next update tries once more.
         let Ok(description) = self.system.describe(&key) else { return };
@@ -427,7 +430,12 @@ impl Guard {
                 session.set(Status::Blocked, "something else switched it off");
                 let metadata = about(&session.device);
                 let _ = self.system.switch_off(key);
-                state.note("device_switched_off", "unknown", "Something else switched a device off", metadata);
+                state.note(
+                    "device_switched_off",
+                    "unknown",
+                    "Something else switched a device off",
+                    metadata,
+                );
             }
             Status::Approved => {
                 let is_disk = matches!(device.access, Some(Access::ReadOnly | Access::ReadWrite));
@@ -519,7 +527,8 @@ impl Guard {
         let is_waiting = session.device.status == Status::Waiting;
         let metadata = describe_scan(about(&session.device), &report);
         state.note("scan_finished", AEGIS, "A device was scanned", metadata);
-        let remembered = state.remembered.access(&remembered::key(&work.key.port, &work.description));
+        let remembered =
+            state.remembered.access(&remembered::key(&work.key.port, &work.description));
         if let Some(access) = remembered.filter(|_| is_waiting) {
             self.start_approval(&mut state, &work.key, access, AEGIS);
         }
@@ -542,9 +551,13 @@ impl Guard {
         let result = match (access, &work.descriptors) {
             (Access::Full, _) if is_hub => self.system.switch_on_hub(key),
             (Access::Full, _) => self.system.switch_on(key, description),
-            (_, Some(descriptors)) => {
-                self.system.switch_on_disk(key, description, descriptors, access, work.evidence.as_ref())
-            }
+            (_, Some(descriptors)) => self.system.switch_on_disk(
+                key,
+                description,
+                descriptors,
+                access,
+                work.evidence.as_ref(),
+            ),
             (_, None) => Err(anyhow::anyhow!("its descriptors are not valid")),
         };
         let mut state = self.state();
@@ -559,7 +572,12 @@ impl Guard {
             }
             session.set(Status::Quarantined, error.clone());
             let metadata = with(about(&session.device), "reason", error.as_str());
-            state.note("approval_failed", actor, "An approved device was not switched on", metadata);
+            state.note(
+                "approval_failed",
+                actor,
+                "An approved device was not switched on",
+                metadata,
+            );
             return Err(error);
         }
         session.set(Status::Approved, "");
@@ -634,7 +652,12 @@ impl Guard {
                 .add(stored.clone(), &device, access)
                 .map_err(|e| format!("the device is on, but cannot be remembered: {e}"))?;
             let metadata = with(about(&device), "key", stored);
-            state.note("device_remembered", &person.to_string(), "A device will be approved again", metadata);
+            state.note(
+                "device_remembered",
+                &person.to_string(),
+                "A device will be approved again",
+                metadata,
+            );
         }
         Ok(device)
     }
@@ -642,7 +665,9 @@ impl Guard {
     pub fn block(&self, id: &str, person: &Person) -> Answer<Device> {
         let mut state = self.state();
         let key = state.find(id)?;
-        self.system.switch_off(&key).map_err(|e| format!("the device could not be switched off: {e}"))?;
+        self.system
+            .switch_off(&key)
+            .map_err(|e| format!("the device could not be switched off: {e}"))?;
         let session = state.sessions.get_mut(&key).expect("it was just found");
         // The work on it fails now that it is off, but may be about to switch it on.
         session.block_requested = session.device.status == Status::Busy;
@@ -704,7 +729,12 @@ impl Guard {
             return Err(format!("no remembered device has the key {key}"));
         }
         let metadata = object([("key", key.into())]);
-        state.note("device_forgotten", &person.to_string(), "A device is not remembered any more", metadata);
+        state.note(
+            "device_forgotten",
+            &person.to_string(),
+            "A device is not remembered any more",
+            metadata,
+        );
         Ok(())
     }
 

@@ -19,6 +19,10 @@
 # Let hubs work without approval. The devices behind a hub still need it.
 #: allow_hubs = true
 
+# During the boot, wait until no USB device has appeared for this many seconds, and
+# trust those that did. A lower value can lock out a keyboard that Linux finds late.
+#: boot_settle_secs = 5
+
 [audit]
 # Start a new audit log when the current one has reached this size, in MiB.
 #: max_size_mib = 64

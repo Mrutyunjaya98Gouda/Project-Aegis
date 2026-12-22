@@ -19,10 +19,7 @@ async fn send_daemon_cmd(cmd: DaemonCommand) -> Result<DaemonResponse, String> {
     let msg = IpcMessage::new(cmd);
     let msg_str = serde_json::to_string(&msg).map_err(|e| e.to_string())?;
 
-    stream
-        .write_all(msg_str.as_bytes())
-        .await
-        .map_err(|e| e.to_string())?;
+    stream.write_all(msg_str.as_bytes()).await.map_err(|e| e.to_string())?;
     stream.write_all(b"\n").await.map_err(|e| e.to_string())?;
     stream.flush().await.map_err(|e| e.to_string())?;
 
@@ -50,10 +47,7 @@ async fn send_daemon_cmd(cmd: DaemonCommand) -> Result<DaemonResponse, String> {
 #[tauri::command]
 async fn ping_daemon() -> Result<serde_json::Value, String> {
     match send_daemon_cmd(DaemonCommand::Ping).await? {
-        DaemonResponse::Pong {
-            version,
-            uptime_secs,
-        } => Ok(serde_json::json!({
+        DaemonResponse::Pong { version, uptime_secs } => Ok(serde_json::json!({
             "version": version,
             "uptime": uptime_secs
         })),
@@ -83,11 +77,8 @@ async fn list_devices() -> Result<serde_json::Value, String> {
 #[tauri::command]
 async fn authorize_device(session_id: String) -> Result<String, String> {
     let uuid = uuid::Uuid::parse_str(&session_id).map_err(|e| e.to_string())?;
-    match send_daemon_cmd(DaemonCommand::AuthorizeDevice {
-        session_id: uuid,
-        read_only: false,
-    })
-    .await?
+    match send_daemon_cmd(DaemonCommand::AuthorizeDevice { session_id: uuid, read_only: false })
+        .await?
     {
         DaemonResponse::DeviceActionResult { message, .. } => Ok(message),
         _ => Err("Invalid response type from daemon".into()),
@@ -97,12 +88,7 @@ async fn authorize_device(session_id: String) -> Result<String, String> {
 #[tauri::command]
 async fn block_device(session_id: String, reason: String) -> Result<String, String> {
     let uuid = uuid::Uuid::parse_str(&session_id).map_err(|e| e.to_string())?;
-    match send_daemon_cmd(DaemonCommand::BlockDevice {
-        session_id: uuid,
-        reason,
-    })
-    .await?
-    {
+    match send_daemon_cmd(DaemonCommand::BlockDevice { session_id: uuid, reason }).await? {
         DaemonResponse::DeviceActionResult { message, .. } => Ok(message),
         _ => Err("Invalid response type from daemon".into()),
     }
@@ -167,14 +153,10 @@ async fn start_event_bridge(app: AppHandle) {
                 serde_json::json!({ "online": true, "version": version, "uptime": uptime_secs }),
             );
         } else {
-            let _ = app.emit(
-                "aegis://daemon-status",
-                serde_json::json!({ "online": false }),
-            );
+            let _ = app.emit("aegis://daemon-status", serde_json::json!({ "online": false }));
         }
     }
 }
-
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

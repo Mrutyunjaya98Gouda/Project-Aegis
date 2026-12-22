@@ -108,8 +108,7 @@ fn an_older_head_with_its_entries_is_a_known_limit() {
     let (_dir, path) = sample(3);
     let head_path = path.with_extension("jsonl.head");
     let old = (fs::read(&path).unwrap(), fs::read(&head_path).unwrap());
-    let mut log =
-        Log::open(&path, Keys::load(path.parent().unwrap()).unwrap(), |_| ()).unwrap();
+    let mut log = Log::open(&path, Keys::load(path.parent().unwrap()).unwrap(), |_| ()).unwrap();
     log.append("test", "system", "", object([])).unwrap();
     fs::write(&path, old.0).unwrap();
     fs::write(&head_path, old.1).unwrap();
@@ -141,10 +140,7 @@ fn a_writer_notices_another_one() {
     let open = || Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
     let (mut first, mut second) = (open(), open());
     first.append("test", "system", "", object([])).unwrap();
-    assert!(matches!(
-        second.append("test", "system", "", object([])),
-        Err(Error::Integrity(_))
-    ));
+    assert!(matches!(second.append("test", "system", "", object([])), Err(Error::Integrity(_))));
 }
 
 #[test]
@@ -165,10 +161,7 @@ fn a_failed_write_leaves_no_trace() {
 fn metadata_must_be_an_object() {
     let (dir, path) = sample(0);
     let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
-    assert!(matches!(
-        log.append("test", "system", "", Json::Null),
-        Err(Error::Unsupported(_))
-    ));
+    assert!(matches!(log.append("test", "system", "", Json::Null), Err(Error::Unsupported(_))));
 }
 
 #[test]

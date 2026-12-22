@@ -126,7 +126,9 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Status { json } => return status(json),
         Command::VerifyLog { file, public_key } => return verify_log(&file, public_key.as_deref()),
         Command::List { json } => {
-            let Response::Devices { devices } = ask(&Request::Devices)? else { return unexpected() };
+            let Response::Devices { devices } = ask(&Request::Devices)? else {
+                return unexpected();
+            };
             if json {
                 println!("{}", serde_json::to_string_pretty(&devices)?);
             } else if devices.is_empty() {
@@ -170,7 +172,10 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
                 if json {
                     println!("{}", serde_json::to_string(&entry)?);
                 } else {
-                    println!("{}  {}  {}: {}", entry.time, entry.actor, entry.event, entry.description);
+                    println!(
+                        "{}  {}  {}: {}",
+                        entry.time, entry.actor, entry.event, entry.description
+                    );
                     println!("    {}", entry.metadata);
                 }
             }
@@ -194,10 +199,9 @@ fn act(request: Request) -> anyhow::Result<()> {
 
 fn approve(arguments: Approve) -> anyhow::Result<()> {
     let Response::Devices { devices } = ask(&Request::Devices)? else { return unexpected() };
-    let device = devices
-        .iter()
-        .find(|device| device.id == arguments.id)
-        .with_context(|| format!("there is no device {}. It may have been removed", arguments.id))?;
+    let device = devices.iter().find(|device| device.id == arguments.id).with_context(|| {
+        format!("there is no device {}. It may have been removed", arguments.id)
+    })?;
     let access = match (device.kind, arguments.read_write) {
         (aegis_common::descriptors::Kind::Storage, true) => Access::ReadWrite,
         (aegis_common::descriptors::Kind::Storage, false) => Access::ReadOnly,
@@ -245,7 +249,11 @@ fn print_device(device: &Device) {
         device.vendor_id,
         device.product_id,
         device.port,
-        if device.serial.is_empty() { String::new() } else { format!(", serial {}", device.serial) }
+        if device.serial.is_empty() {
+            String::new()
+        } else {
+            format!(", serial {}", device.serial)
+        }
     );
     if !device.reason.is_empty() {
         println!("          {}", device.reason);
@@ -260,7 +268,9 @@ fn print_scan(scan: &ScanReport) {
     let amount = format!("{} of {} MiB read", scan.bytes_read / MIB, scan.bytes_total / MIB);
     match scan.outcome {
         Outcome::Clean => println!("          scan: no rule matched, {amount}"),
-        Outcome::Partial => println!("          scan: no rule matched in the part that was read, {amount}"),
+        Outcome::Partial => {
+            println!("          scan: no rule matched in the part that was read, {amount}")
+        }
         Outcome::Failed => println!("          scan: failed, {amount}. {}", scan.error),
         Outcome::Findings => {
             println!("          scan: {} finding(s), {amount}", scan.findings.len());
@@ -276,7 +286,8 @@ fn status(json: bool) -> anyhow::Result<ExitCode> {
     if json {
         println!("{}", serde_json::to_string_pretty(&status)?);
     } else {
-        let protection = if status.enforcing { "New USB devices are refused" } else { "NOT PROTECTED" };
+        let protection =
+            if status.enforcing { "New USB devices are refused" } else { "NOT PROTECTED" };
         println!("{protection}. Version {}, running for {} s.", status.version, status.uptime_secs);
         println!("{} scan rules, {} audit log entries.", status.rules, status.audit_entries);
         for warning in &status.warnings {

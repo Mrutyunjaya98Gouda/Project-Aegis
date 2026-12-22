@@ -214,13 +214,27 @@ def test_devices_behind_a_hub_are_checked(aegis, plugged):
 
 def test_a_controller_added_later_refuses_devices_too(aegis):
     machine = aegis.machine
-    machine.qmp.call("device_add", driver="qemu-xhci", id="second", bus="dock")
-    machine.wait("test $(ls -d /sys/bus/usb/devices/usb* | wc -l) = 4")
-    keyboard = machine.plug("usb-kbd", 1, bus="second.0")
-    machine.wait("aegisctl list | grep -A1 WAITING | grep keyboard")
-    assert machine.out("cat /sys/bus/usb/devices/3-1/authorized") == "0"
-    machine.unplug(keyboard)
-    machine.unplug("second")
+    with machine.second_controller() as bus:
+        keyboard = machine.plug("usb-kbd", 1, bus=bus)
+        machine.wait("aegisctl list | grep -A1 WAITING | grep keyboard")
+        assert machine.out("cat /sys/bus/usb/devices/3-1/authorized") == "0"
+        machine.unplug(keyboard)
+
+
+def test_a_changed_card_in_a_reader_is_checked_again(aegis, plugged, disk):
+    machine = aegis.machine
+    reader = plugged(disk("first.img"), removable=True)
+    device = aegis.wait(PORT, "waiting")
+    aegis.ctl(f"approve {device['id']} --read-write")
+    second = disk("second.img", size=80 * MIB, data={5 * MIB: MARKER})
+    before = digest(second)
+    machine.change_card(reader, second)
+    # Even before the daemon reacts, the new card is protected.
+    device = aegis.wait(PORT, "quarantined")
+    assert device["scan"]["bytes_total"] == 80 * MIB
+    assert machine.disks() == []
+    assert "disk_changed" in [e["event"] for e in aegis.events(5)]
+    assert digest(second) == before
 
 
 def test_only_the_right_people_may_decide(aegis, plugged):

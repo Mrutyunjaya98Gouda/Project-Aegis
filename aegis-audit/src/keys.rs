@@ -1,6 +1,6 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use ed25519_dalek::pkcs8::spki::der::pem::LineEnding;
@@ -37,7 +37,9 @@ pub(crate) fn write_atomically(path: &Path, data: &[u8], mode: u32) -> io::Resul
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(mode).open(temporary)?;
+    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(temporary)?;
+    // Not at the creation, because the daemon's umask would take rights away.
+    file.set_permissions(fs::Permissions::from_mode(mode))?;
     file.write_all(data)?;
     file.sync_all()?;
     fs::rename(temporary, path)?;
@@ -61,7 +63,8 @@ impl Keys {
         }
         let signing_path = dir.join(SIGNING_KEY_FILE);
         if !signing_path.exists() {
-            let pem = new.signing.to_pkcs8_pem(LineEnding::LF).map_err(|e| invalid(&signing_path, e))?;
+            let pem =
+                new.signing.to_pkcs8_pem(LineEnding::LF).map_err(|e| invalid(&signing_path, e))?;
             write_atomically(&signing_path, pem.as_bytes(), 0o600)?;
         }
         let keys = Self::load(dir)?;

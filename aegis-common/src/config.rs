@@ -40,11 +40,14 @@ impl Default for Scan {
 pub struct Policy {
     /// Let hubs work without approval. The devices behind them still need it.
     pub allow_hubs: bool,
+    /// During the boot, wait until no device has appeared for this long, and trust those
+    /// that did. Without this, a keyboard that Linux finds late would be locked out.
+    pub boot_settle_secs: u64,
 }
 
 impl Default for Policy {
     fn default() -> Self {
-        Policy { allow_hubs: true }
+        Policy { allow_hubs: true, boot_settle_secs: 5 }
     }
 }
 
@@ -79,6 +82,9 @@ impl Config {
         }
         if config.scan.limit_mib > u64::MAX >> 20 {
             return Err("scan.limit_mib is too large".into());
+        }
+        if config.policy.boot_settle_secs > 60 {
+            return Err("policy.boot_settle_secs must not be more than 60".into());
         }
         if config.audit.max_size_mib == 0 || config.audit.max_size_mib > u64::MAX >> 20 {
             return Err("audit.max_size_mib is out of range".into());

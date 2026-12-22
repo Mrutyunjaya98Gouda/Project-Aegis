@@ -45,7 +45,8 @@ fn number(directory: &Path, name: &str) -> io::Result<u64> {
 fn address_without_host(name: &str) -> Option<&str> {
     let (host, rest) = name.split_once(':')?;
     let is_number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    (is_number(host) && rest.split(':').count() == 3 && rest.split(':').all(is_number)).then_some(rest)
+    (is_number(host) && rest.split(':').count() == 3 && rest.split(':').all(is_number))
+        .then_some(rest)
 }
 
 impl Disk {
@@ -202,9 +203,8 @@ mod tests {
         let read = |host: u32, name: &str| {
             let root = tempfile::tempdir().unwrap();
             let device = root.path().join("usb2/2-2");
-            let disk = device.join(format!(
-                "2-2:1.0/host{host}/target{host}:0:0/{host}:0:0:1/block/{name}"
-            ));
+            let disk = device
+                .join(format!("2-2:1.0/host{host}/target{host}:0:0/{host}:0:0:1/block/{name}"));
             fs::create_dir_all(&disk).unwrap();
             fs::write(disk.join("size"), "2048\n").unwrap();
             fs::write(disk.join("diskseq"), format!("{host}\n")).unwrap();

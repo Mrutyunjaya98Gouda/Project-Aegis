@@ -44,8 +44,10 @@ pub enum DiskState {
 
 impl Grant {
     pub fn for_disk(&self, disk: &Disk) -> DiskState {
-        let was_checked =
-            self.disks.iter().any(|(id, sequence)| *id == disk.identity && *sequence == disk.sequence);
+        let was_checked = self
+            .disks
+            .iter()
+            .any(|(id, sequence)| *id == disk.identity && *sequence == disk.sequence);
         match self.permission {
             // These were never limited to certain disks.
             Permission::Trusted | Permission::Approved(Access::Full) => DiskState::Free,
@@ -161,7 +163,9 @@ mod tests {
         let grants = Grants::in_directory(dir.path());
         grants.clear().unwrap();
         grants.set_enforcing().unwrap();
-        grants.save(&Grant { key: key(1), permission: Permission::Trusted, disks: vec![] }).unwrap();
+        grants
+            .save(&Grant { key: key(1), permission: Permission::Trusted, disks: vec![] })
+            .unwrap();
         assert!(grants.is_enforcing());
         grants.clear().unwrap();
         assert!(!grants.is_enforcing());

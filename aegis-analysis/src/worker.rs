@@ -29,7 +29,12 @@ const MAX_RESULT_BYTES: u64 = 1 << 20;
 const GRACE: Duration = Duration::from_secs(60);
 
 /// Scans a disk in a new process, and waits for the result.
-pub fn run(disk: File, size: u64, settings: &config::Scan, user: (Uid, Gid)) -> anyhow::Result<Scan> {
+pub fn run(
+    disk: File,
+    size: u64,
+    settings: &config::Scan,
+    user: (Uid, Gid),
+) -> anyhow::Result<Scan> {
     let limit = match settings.limit_mib {
         0 => u64::MAX,
         mib => mib << 20,

@@ -126,7 +126,9 @@ fn search(
     findings: &mut Vec<Finding>,
 ) -> Result<(), yara_x::ScanError> {
     let mut scanner = yara_x::Scanner::new(rules);
-    scanner.set_timeout(deadline.saturating_duration_since(Instant::now()).max(Duration::from_secs(1)));
+    scanner.set_timeout(
+        deadline.saturating_duration_since(Instant::now()).max(Duration::from_secs(1)),
+    );
     for rule in scanner.scan(data)?.matching_rules() {
         let name = rule.identifier();
         if findings.len() >= MAX_FINDINGS || findings.iter().any(|f| f.rule == name) {
