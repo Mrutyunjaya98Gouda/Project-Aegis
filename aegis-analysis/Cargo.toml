@@ -2,17 +2,27 @@
 name = "aegis-analysis"
 version.workspace = true
 edition.workspace = true
-description = "Static and behavioral analysis engine for Project Aegis"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Scans a disk with YARA rules, in a process without privileges"
+
+[lints]
+workspace = true
 
 [dependencies]
-aegis-common = { path = "../aegis-common" }
+aegis-common = { workspace = true }
+anyhow = { workspace = true }
+getrandom = { workspace = true }
+hex = { workspace = true }
+landlock = { workspace = true }
+nix = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tracing = { workspace = true }
-yara-x = "1.19.0"
-thiserror = { workspace = true }
-anyhow = { workspace = true }
-chrono = { workspace = true }
-uuid = { workspace = true }
 sha2 = { workspace = true }
-hex = { workspace = true }
+# Without its modules, which parse file formats. The rules here do not use them, and
+# parsers are where hostile data does its damage.
+yara-x = { version = "1.19", default-features = false, features = ["constant-folding", "exact-atoms", "fast-regexp"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }

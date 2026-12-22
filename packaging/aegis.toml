@@ -1,0 +1,24 @@
+# Settings of Aegis. The lines that start with "#:" show the defaults.
+# After a change: sudo systemctl restart aegis
+#
+# A mistake in this file stops the daemon. New USB devices then stay off, until the
+# file is repaired or `sudo aegisctl recover` restores the normal behaviour.
+
+[scan]
+# How much of each disk to read, in MiB. 0 reads all of it, which takes about
+# half an hour for 64 GB at 35 MB/s. Aegis always reports how much it has read.
+#: limit_mib = 4096
+
+# How long the scan of one disk may take, in seconds.
+#: timeout_secs = 900
+
+# Directories with YARA rules (*.yar). A rule with an error stops the daemon.
+#: rules = ["/usr/share/aegis/rules", "/etc/aegis/rules.d"]
+
+[policy]
+# Let hubs work without approval. The devices behind a hub still need it.
+#: allow_hubs = true
+
+[audit]
+# Start a new audit log when the current one has reached this size, in MiB.
+#: max_size_mib = 64

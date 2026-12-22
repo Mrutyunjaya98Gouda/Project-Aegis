@@ -2,44 +2,46 @@
 resolver = "2"
 members = [
     "aegis-common",
-    "aegis-daemon",
+    "aegis-audit",
     "aegis-analysis",
-    "aegis-ui/src-tauri"
+    "aegis-daemon",
+    "aegis-ui/src-tauri",
 ]
+# The desktop app needs WebKit, so it is only built when asked for: cargo build -p aegis-ui
+default-members = ["aegis-common", "aegis-audit", "aegis-analysis", "aegis-daemon"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-authors = ["Project Aegis Team"]
+rust-version = "1.91"
+authors = ["Mrutyunjaya Gouda"]
 license = "MIT"
-description = "Zero-Trust USB Security Suite"
+repository = "https://github.com/Mrutyunjaya98Gouda/Project-Aegis"
 
 [workspace.dependencies]
-# Serialization
+aegis-common = { path = "aegis-common" }
+aegis-audit = { path = "aegis-audit" }
+aegis-analysis = { path = "aegis-analysis" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+ed25519-dalek = { version = "2", features = ["pem", "pkcs8"] }
+getrandom = { version = "0.3", features = ["std"] }
+hex = "0.4"
+hmac = "0.12"
+landlock = "0.4"
+nix = { version = "0.30", features = ["feature", "fs", "hostname", "ioctl", "poll", "process", "resource", "sched", "signal", "socket", "user"] }
+proptest = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-
-# Async runtime
-tokio = { version = "1", features = ["full"] }
-
-# Logging
+sha2 = "0.10"
+tempfile = "3"
+toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 
-# Error handling
-thiserror = "2"
-anyhow = "1"
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
 
-# Configuration
-toml = "0.8"
-
-# Cryptography
-sha2 = "0.10"
-hmac = "0.12"
-hex = "0.4"
-
-# Time
-chrono = { version = "0.4", features = ["serde"] }
-
-# UUID
-uuid = { version = "1", features = ["v4", "serde"] }
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

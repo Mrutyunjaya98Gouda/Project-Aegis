@@ -1,0 +1,116 @@
+//! Runs a scan in a process of its own.
+//!
+//! The search engine reads data that an attacker has written. The process that does this
+//! has an account of its own, no capabilities, no network and no access to files. All it
+//! has is one disk, open for reading, and a pipe for the result.
+
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::os::fd::AsFd;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use aegis_common::config;
+use anyhow::{Context, bail, ensure};
+use landlock::{ABI, Access, AccessFs, Ruleset, RulesetAttr, RulesetStatus};
+use nix::sched::{CloneFlags, unshare};
+use nix::sys::prctl;
+use nix::sys::resource::{Resource, setrlimit};
+use nix::sys::signal::Signal;
+use nix::unistd::{Gid, Uid, setgroups, setresgid, setresuid};
+
+use crate::Scan;
+
+/// The first argument that makes the daemon's program run as a worker.
+pub const ARGUMENT: &str = "scan-worker";
+const MAX_RESULT_BYTES: u64 = 1 << 20;
+/// Compiling rules and starting the process is not part of the time for the scan.
+const GRACE: Duration = Duration::from_secs(60);
+
+/// Scans a disk in a new process, and waits for the result.
+pub fn run(disk: File, size: u64, settings: &config::Scan, user: (Uid, Gid)) -> anyhow::Result<Scan> {
+    let limit = match settings.limit_mib {
+        0 => u64::MAX,
+        mib => mib << 20,
+    };
+    let mut child = Command::new("/proc/self/exe")
+        .arg(ARGUMENT)
+        .args([user.0.as_raw(), user.1.as_raw()].map(|id| id.to_string()))
+        .args([size, limit, settings.timeout_secs].map(|n| n.to_string()))
+        .args(&settings.rules)
+        .env_clear()
+        .current_dir("/")
+        .stdin(disk)
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("the scanner did not start")?;
+    let output = child.stdout.take().expect("stdout is a pipe");
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        output.take(MAX_RESULT_BYTES).read_to_string(&mut text).map(|_| text)
+    });
+    let deadline = Instant::now() + Duration::from_secs(settings.timeout_secs) + GRACE;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() > deadline {
+            // It may hang in the kernel because of the disk. The caller switches the disk
+            // off, which ends that, so do not wait for it here.
+            child.kill()?;
+            std::thread::spawn(move || child.wait());
+            bail!("the scanner did not finish in time");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    ensure!(status.success(), "the scanner ended with {status}");
+    let text = reader.join().expect("the reader does not panic")?;
+    serde_json::from_str(&text).context("the scanner gave no valid result")
+}
+
+/// What runs in the new process. `arguments` are those after [`ARGUMENT`].
+pub fn main(arguments: &[String]) -> anyhow::Result<()> {
+    let [uid, gid, size, limit, timeout, rules @ ..] = arguments else {
+        bail!("this is not meant to be started by hand");
+    };
+    // If memory runs out, end the scan and not the daemon.
+    fs::write("/proc/self/oom_score_adj", "1000")?;
+    drop_privileges(Uid::from_raw(uid.parse()?), Gid::from_raw(gid.parse()?))?;
+    let rules = crate::load_rules(&rules.iter().map(PathBuf::from).collect::<Vec<_>>())?;
+    forbid_files()?;
+    let disk = File::from(std::io::stdin().as_fd().try_clone_to_owned()?);
+    let timeout = Duration::from_secs(timeout.parse()?);
+    let result = crate::scan(&rules, &disk, size.parse()?, limit.parse()?, timeout)?;
+    std::io::stdout().write_all(&serde_json::to_vec(&result)?)?;
+    Ok(())
+}
+
+fn drop_privileges(uid: Uid, gid: Gid) -> anyhow::Result<()> {
+    ensure!(!uid.is_root() && gid.as_raw() != 0, "the scanner must not run as root");
+    unshare(CloneFlags::CLONE_NEWNET | CloneFlags::CLONE_NEWIPC | CloneFlags::CLONE_NEWUTS)
+        .context("cannot leave the network")?;
+    setgroups(&[])?;
+    setresgid(gid, gid, gid)?;
+    setresuid(uid, uid, uid)?;
+    ensure!(setresuid(Uid::from_raw(0), Uid::from_raw(0), Uid::from_raw(0)).is_err());
+    prctl::set_no_new_privs()?;
+    prctl::set_pdeathsig(Signal::SIGKILL)?;
+    setrlimit(Resource::RLIMIT_CORE, 0, 0)?;
+    setrlimit(Resource::RLIMIT_FSIZE, 0, 0)?;
+    setrlimit(Resource::RLIMIT_NOFILE, 32, 32)?;
+    setrlimit(Resource::RLIMIT_DATA, 1 << 30, 1 << 30)?;
+    Ok(())
+}
+
+/// Files that are open already stay usable. Everything else is out of reach.
+fn forbid_files() -> anyhow::Result<()> {
+    let status = Ruleset::default()
+        .handle_access(AccessFs::from_all(ABI::V3))?
+        .create()?
+        .restrict_self()?
+        .ruleset;
+    ensure!(status != RulesetStatus::NotEnforced, "this kernel has no Landlock");
+    ensure!(File::open("/").is_err(), "files are still in reach");
+    Ok(())
+}

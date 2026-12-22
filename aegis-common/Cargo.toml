@@ -2,16 +2,18 @@
 name = "aegis-common"
 version.workspace = true
 edition.workspace = true
-description = "Shared types, IPC protocol, and utilities for Project Aegis"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Types that the Aegis daemon, command line and desktop app share"
+
+[lints]
+workspace = true
 
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
-chrono = { workspace = true }
-uuid = { workspace = true }
-sha2 = { workspace = true }
-hmac = { workspace = true }
-hex = { workspace = true }
 toml = { workspace = true }
-tracing = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
