@@ -29,7 +29,7 @@ getrandom = { version = "0.3", features = ["std"] }
 hex = "0.4"
 hmac = "0.13"
 landlock = "0.4"
-nix = { version = "0.30", features = ["feature", "fs", "hostname", "ioctl", "poll", "process", "resource", "sched", "signal", "socket", "user"] }
+nix = { version = "0.32", features = ["feature", "fs", "hostname", "ioctl", "poll", "process", "resource", "sched", "signal", "socket", "user"] }
 proptest = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
