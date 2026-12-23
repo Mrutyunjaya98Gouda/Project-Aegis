@@ -330,7 +330,7 @@ fn a_damaged_head_is_named() {
     // The signature is right, but the other key is not the one of this log.
     let (dir_of_other, other) = sample(2);
     let mut mixed = Keys::load(dir_of_other.path()).unwrap();
-    mixed.mac = [1; 32];
+    mixed.mac[31] ^= 1;
     assert!(matches!(Log::open(&other, mixed, |_| ()), Err(Error::Integrity(_))));
     // What cannot be read at all is another kind of error, and never a pass.
     fs::remove_file(&head_path).unwrap();
@@ -341,9 +341,12 @@ fn a_damaged_head_is_named() {
 
 #[test]
 fn a_log_is_only_valid_with_its_own_keys() {
-    let (_dir, path) = sample(12);
+    let (dir, path) = sample(12);
+    // One bit of the key is wrong.
+    let mut mac = Keys::load(dir.path()).unwrap().mac;
+    mac[31] ^= 1;
     let other = SigningKey::from_bytes(&[1; 32]).verifying_key();
-    let by_mac = verify(&path, Some(&[1; 32]), None).unwrap();
+    let by_mac = verify(&path, Some(&mac), None).unwrap();
     // The head and ten entries. More would say nothing new.
     assert_eq!(by_mac.problems.len(), 11);
     assert_eq!(verify(&path, None, Some(&other)).unwrap().problems.len(), 1);
