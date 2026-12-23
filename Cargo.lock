@@ -23,7 +23,7 @@ version = "0.2.0"
 dependencies = [
  "aegis-common",
  "anyhow",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "hex",
  "landlock",
  "nix",
@@ -39,7 +39,7 @@ name = "aegis-audit"
 version = "0.2.0"
 dependencies = [
  "ed25519-dalek",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "hex",
  "hmac",
  "nix",
@@ -67,7 +67,7 @@ dependencies = [
  "aegis-common",
  "anyhow",
  "clap",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "hex",
  "nix",
  "serde",
