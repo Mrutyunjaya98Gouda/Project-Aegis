@@ -9,9 +9,9 @@ while the kernel protects them against writing.
 A keyboard that types by itself, a "disk" that is also a keyboard, or an infected drive gets to do
 nothing before somebody has looked at what it says it is.
 
-> **Status: beta.** It was tested with emulated devices only, not with real hardware. There has
-> been no independent security review. [READINESS.md](docs/READINESS.md) shows what is proven and
-> which gates are open.
+> **Status: beta.** All tests use emulated devices. It was tried by hand with a real USB device once,
+> and worked. There has been no independent security review. [READINESS.md](docs/READINESS.md) shows
+> what is proven and which gates are open.
 
 ```console
 $ aegisctl list

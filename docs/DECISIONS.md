@@ -58,4 +58,4 @@ anything but two commands.
 
 **The tests emulate everything.** QEMU runs an ordinary Ubuntu kernel, without KVM, so that CI runs
 the same tests as a developer. Devices that lie are written in Python (`tests/vm/gadget.py`).
-Real hardware was not tested.
+The tests do not use real hardware.

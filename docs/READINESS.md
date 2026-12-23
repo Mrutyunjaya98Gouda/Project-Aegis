@@ -1,7 +1,8 @@
 # Readiness
 
 **Status: beta.** Gate 4 is open. No independent security review
-has taken place, and no real USB hardware was used in any test.
+has taken place. All tests use emulated devices. On 23 December 2026, 0.2.0 was tried once by hand
+with a real USB device and worked. Other real devices, and suspend and resume, were not tried.
 
 | Gate | State | Evidence |
 |---|---|---|
