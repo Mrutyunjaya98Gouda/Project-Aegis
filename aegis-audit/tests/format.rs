@@ -115,6 +115,103 @@ fn an_older_head_with_its_entries_is_a_known_limit() {
     assert!(is_intact(&path));
 }
 
+/// What somebody can write who has stolen the MAC key, but not the signing key.
+fn forge(path: &Path, mac: &[u8; 32], event_type: &str, count: usize) {
+    let head = Head::from_line(&fs::read(path.with_extension("jsonl.head")).unwrap()).unwrap();
+    let mut text = fs::read_to_string(path).unwrap();
+    let mut prev_hash = head.last_hash;
+    for i in 0..count as u64 {
+        let mut entry = Entry {
+            seq: head.size + i,
+            id: "00000000-0000-4000-8000-000000000000".into(),
+            time_ns: 1,
+            event_type: event_type.into(),
+            actor: "nobody".into(),
+            description: "Never happened".into(),
+            metadata: object([]),
+            prev_hash,
+            entry_hash: [0; 32],
+            mac: [0; 32],
+        };
+        entry.seal(mac);
+        prev_hash = entry.entry_hash;
+        text += &entry.to_line();
+    }
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn the_mac_key_is_not_enough_to_add_entries() {
+    for count in [1, 2, 3] {
+        let (dir, path) = sample(3);
+        let keys = Keys::load(dir.path()).unwrap();
+        forge(&path, &keys.mac, "forged", count);
+        let public_key = keys.signing.verifying_key();
+        for key in [Some(&keys.mac), None] {
+            let result = verify(&path, key, Some(&public_key)).unwrap();
+            assert!(!result.is_valid(), "{count} forged entries were accepted");
+        }
+        // The next writer must not sign them either.
+        let mut seen = Vec::new();
+        let opened = Log::open(&path, keys, |entry| seen.push(entry.event_type));
+        assert!(!seen.contains(&"forged".to_owned()));
+        match opened {
+            // A crash leaves one entry at most, and no caller was told that it is there.
+            Ok(log) => assert_eq!((count, log.head().size), (1, 3)),
+            Err(e) => assert!(count > 1 && matches!(e, Error::Integrity(_))),
+        }
+        assert_eq!(count == 1, !fs::read_to_string(&path).unwrap().contains("forged"));
+        assert_eq!(count == 1, is_intact(&path));
+    }
+}
+
+#[test]
+fn the_mac_key_is_not_enough_to_replace_the_end() {
+    // The thief puts an old signed head back and writes everything after it again.
+    let (dir, path) = sample(2);
+    let head_path = path.with_extension("jsonl.head");
+    let old = (fs::read(&path).unwrap(), fs::read(&head_path).unwrap());
+    let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
+    log.append("evidence", "system", "", object([])).unwrap();
+    fs::write(&path, old.0).unwrap();
+    fs::write(&head_path, old.1).unwrap();
+    let keys = Keys::load(dir.path()).unwrap();
+    forge(&path, &keys.mac, "forged", 1);
+    let public_key = keys.signing.verifying_key();
+    assert!(!verify(&path, Some(&keys.mac), Some(&public_key)).unwrap().is_valid());
+}
+
+#[test]
+fn a_writer_does_not_continue_after_a_head_that_it_did_not_sign() {
+    // The thief of the MAC key makes a new head. Continuing would sign what it says.
+    let (dir, path) = sample(2);
+    let head_path = path.with_extension("jsonl.head");
+    let keys = Keys::load(dir.path()).unwrap();
+    let mut head = Head::from_line(&fs::read(&head_path).unwrap()).unwrap();
+    head.seal(&keys.mac, &SigningKey::from_bytes(&[9; 32]));
+    let by_another_key = head.signature.clone();
+    for signature in [by_another_key, vec![7; 64], Vec::new()] {
+        head.signature = signature;
+        fs::write(&head_path, head.to_line()).unwrap();
+        let keys = Keys::load(dir.path()).unwrap();
+        assert!(matches!(Log::open(&path, keys, |_| ()), Err(Error::Integrity(_))));
+    }
+}
+
+#[test]
+fn a_log_with_segments_is_not_read_as_a_single_file() {
+    // A finished file of a rotated log. What follows it is in files that Aegis does not know.
+    let path = vectors().with_file_name("rotated.jsonl");
+    let keys = vector_keys();
+    let public_key = keys.signing.verifying_key();
+    assert!(!verify(&path, Some(&keys.mac), Some(&public_key)).unwrap().is_valid());
+    // Nor may a writer make such an entry, or continue behind one.
+    let (dir, path) = sample(1);
+    let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
+    let refused = log.append("tamperlog.close", "tamperlog", "", object([]));
+    assert!(matches!(refused, Err(Error::Unsupported(_))));
+}
+
 #[test]
 fn an_interrupted_write_is_repaired_at_every_length() {
     let (dir, path) = sample(2);
@@ -128,7 +225,9 @@ fn an_interrupted_write_is_repaired_at_every_length() {
         fs::write(&path, &full[..length]).unwrap();
         fs::write(&head_path, &head).unwrap();
         let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
-        assert_eq!(log.head().size, if length == full.len() { 3 } else { 2 });
+        assert_eq!(log.removed_unconfirmed(), length == full.len());
+        // Also a whole entry. Its writer was never told that it is there.
+        assert_eq!(log.head().size, 2);
         log.append("test", "system", "", object([])).unwrap();
         assert!(is_intact(&path));
     }
@@ -177,6 +276,139 @@ fn keys_are_private_and_not_replaced() {
         assert_eq!(mode & 0o777, 0o600, "{name}");
     }
     assert_eq!(format!("{first:?}"), "Keys(..)");
+}
+
+#[test]
+fn a_new_log_never_replaces_one() {
+    for keep in ["audit.jsonl", "audit.jsonl.head"] {
+        let (dir, path) = sample(1);
+        for name in ["audit.jsonl", "audit.jsonl.head"] {
+            if name != keep {
+                fs::remove_file(dir.path().join(name)).unwrap();
+            }
+        }
+        let before = fs::read(dir.path().join(keep)).unwrap();
+        assert!(Log::create(&path, Keys::load(dir.path()).unwrap()).is_err());
+        assert_eq!(fs::read(dir.path().join(keep)).unwrap(), before);
+    }
+}
+
+#[test]
+fn an_entry_that_is_too_large_is_refused() {
+    let (dir, path) = sample(1);
+    let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
+    let large = "x".repeat(1 << 20);
+    assert!(matches!(log.append("test", "me", &large, object([])), Err(Error::Unsupported(_))));
+    log.append("test", "me", "", object([])).unwrap();
+    assert!(is_intact(&path));
+    // Nor is one read.
+    assert!(Entry::from_line(format!("{large}\n").as_bytes()).unwrap_err().contains("too long"));
+}
+
+#[test]
+fn a_full_disk_is_an_error_and_leaves_no_trace() {
+    let (dir, path) = sample(0);
+    let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
+    let kept = dir.path().join("kept");
+    fs::rename(&path, &kept).unwrap();
+    std::os::unix::fs::symlink("/dev/full", &path).unwrap();
+    assert!(matches!(log.append("test", "me", "", object([])), Err(Error::Io(_))));
+    fs::rename(&kept, &path).unwrap();
+    assert_eq!(log.append("test", "me", "", object([])).unwrap().seq, 0);
+    assert!(is_intact(&path));
+}
+
+#[test]
+fn a_damaged_head_is_named() {
+    let (dir, path) = sample(2);
+    let head_path = path.with_extension("jsonl.head");
+    fs::write(&head_path, "{}\n").unwrap();
+    let keys = || Keys::load(dir.path()).unwrap();
+    let result = verify(&path, Some(&keys().mac), None).unwrap();
+    assert!(result.problems[0].contains("head file is damaged"));
+    assert!(matches!(Log::open(&path, keys(), |_| ()), Err(Error::Integrity(_))));
+    // The signature is right, but the other key is not the one of this log.
+    let (dir_of_other, other) = sample(2);
+    let mut mixed = Keys::load(dir_of_other.path()).unwrap();
+    mixed.mac[31] ^= 1;
+    assert!(matches!(Log::open(&other, mixed, |_| ()), Err(Error::Integrity(_))));
+    // What cannot be read at all is another kind of error, and never a pass.
+    fs::remove_file(&head_path).unwrap();
+    fs::create_dir(&head_path).unwrap();
+    assert!(verify(&path, Some(&keys().mac), None).is_err());
+    assert!(matches!(Log::open(&path, keys(), |_| ()), Err(Error::Io(_))));
+}
+
+#[test]
+fn a_log_is_only_valid_with_its_own_keys() {
+    let (dir, path) = sample(12);
+    // One bit of the key is wrong.
+    let mut mac = Keys::load(dir.path()).unwrap().mac;
+    mac[31] ^= 1;
+    let other = SigningKey::from_bytes(&[1; 32]).verifying_key();
+    let by_mac = verify(&path, Some(&mac), None).unwrap();
+    // The head and ten entries. More would say nothing new.
+    assert_eq!(by_mac.problems.len(), 11);
+    assert_eq!(verify(&path, None, Some(&other)).unwrap().problems.len(), 1);
+}
+
+#[test]
+fn a_copy_can_be_checked_where_nothing_can_be_written() {
+    let (dir, path) = sample(2);
+    let copy = tempfile::tempdir().unwrap();
+    for name in ["audit.jsonl", "audit.jsonl.head"] {
+        fs::copy(dir.path().join(name), copy.path().join(name)).unwrap();
+    }
+    let keys = Keys::load(dir.path()).unwrap();
+    let copied = copy.path().join("audit.jsonl");
+    assert!(verify(&copied, Some(&keys.mac), None).unwrap().is_valid());
+    assert_eq!(fs::read_dir(copy.path()).unwrap().count(), 2, "checking left a file behind");
+    assert!(path.exists());
+}
+
+#[test]
+fn every_field_of_a_record_is_checked() {
+    let entry = fs::read_to_string(vectors()).unwrap();
+    let entry = entry.split_inclusive('\n').next().unwrap();
+    let head = fs::read_to_string(vectors().with_extension("jsonl.head")).unwrap();
+    let parse = |text: &str| aegis_audit::json::parse(text.trim_end().as_bytes()).unwrap();
+    let try_with = |record: &str, name: &str, value: Option<Json>| {
+        let Json::Object(mut fields) = parse(record) else { panic!("not an object") };
+        match value {
+            Some(value) => fields.insert(name.into(), value),
+            None => fields.remove(name),
+        };
+        let line = Json::Object(fields).to_canonical() + "\n";
+        if record == entry {
+            Entry::from_line(line.as_bytes()).map(drop)
+        } else {
+            Head::from_line(line.as_bytes()).map(drop)
+        }
+    };
+    for record in [entry, &head] {
+        let Json::Object(fields) = parse(record) else { panic!("not an object") };
+        for (name, value) in &fields {
+            assert!(try_with(record, name, Some(value.clone())).is_ok());
+            assert!(try_with(record, name, None).is_err(), "without {name}");
+            assert!(try_with(record, name, Some(Json::Null)).is_err(), "{name} is null");
+        }
+        assert!(try_with(record, "more", Some(Json::Null)).is_err());
+        assert!(try_with(record, "v", Some(3.into())).unwrap_err().contains("version 3"));
+        assert!(try_with(record, "time_ns", Some(u64::MAX.into())).is_err());
+    }
+    let upper = "AB".repeat(32);
+    for hash in ["", "ab", "xy", &upper, &"ab".repeat(33)] {
+        assert!(try_with(entry, "mac", Some(hash.into())).is_err(), "{hash}");
+        assert!(try_with(&head, "root", Some(hash.into())).is_err(), "{hash}");
+        assert!(try_with(&head, "log_id", Some(hash.into())).is_err(), "{hash}");
+    }
+    for signature in ["ab", "xy", &upper] {
+        assert!(try_with(&head, "signature", Some(signature.into())).is_err(), "{signature}");
+    }
+    assert!(try_with(&head, "signature", Some("".into())).is_ok(), "a log without signatures");
+    for line in [entry.trim_end(), "[]\n", "\n", ""] {
+        assert!(Entry::from_line(line.as_bytes()).is_err());
+    }
 }
 
 proptest! {

@@ -25,17 +25,17 @@ aegis-analysis = { path = "aegis-analysis" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 ed25519-dalek = { version = "3", features = ["pem", "pkcs8"] }
-getrandom = { version = "0.3", features = ["std"] }
+getrandom = { version = "0.4", features = ["std"] }
 hex = "0.4"
 hmac = "0.13"
 landlock = "0.4"
-nix = { version = "0.30", features = ["feature", "fs", "hostname", "ioctl", "poll", "process", "resource", "sched", "signal", "socket", "user"] }
+nix = { version = "0.32", features = ["feature", "fs", "hostname", "ioctl", "poll", "process", "resource", "sched", "signal", "socket", "user"] }
 proptest = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 tempfile = "3"
-toml = "0.8"
+toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 

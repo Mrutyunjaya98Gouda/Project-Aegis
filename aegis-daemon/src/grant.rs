@@ -33,7 +33,7 @@ pub struct Grant {
     pub disks: Vec<(DiskIdentity, u64)>,
 }
 
-/// What the udev rules do with a disk.
+/// What the udev rules do with a disk or a device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiskState {
     /// Read-only, and hidden from desktop programs.
@@ -43,6 +43,14 @@ pub enum DiskState {
 }
 
 impl Grant {
+    /// The same for the node of the device itself, through which any command can be sent.
+    pub fn for_device(&self) -> DiskState {
+        match self.permission {
+            Permission::Approved(Access::ReadOnly) => DiskState::ReadOnly,
+            _ => DiskState::Free,
+        }
+    }
+
     pub fn for_disk(&self, disk: &Disk) -> DiskState {
         let was_checked = self
             .disks
@@ -155,6 +163,55 @@ mod tests {
         assert_eq!(grants.load(&key(1)), None);
         grants.remove(&key(1)).unwrap();
         grants.remove(&key(1)).unwrap();
+    }
+
+    #[test]
+    fn only_a_checked_disk_is_opened() {
+        let root = tempfile::tempdir().unwrap();
+        let read = |sequence: u64, sectors: u64| {
+            let path = root.path().join("1-2/1-2:1.0/host1/target1:0:0/1:0:0:0/block/sda");
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("size"), sectors.to_string()).unwrap();
+            fs::write(path.join("diskseq"), sequence.to_string()).unwrap();
+            Disk::read(&path, &root.path().join("1-2")).unwrap()
+        };
+        let checked = read(5, 100);
+        let others = [read(6, 100), read(5, 200)];
+        for (permission, for_device, for_checked, for_others) in [
+            (Permission::Trusted, DiskState::Free, DiskState::Free, DiskState::Free),
+            (Permission::Approved(Access::Full), DiskState::Free, DiskState::Free, DiskState::Free),
+            (
+                Permission::Approved(Access::ReadWrite),
+                DiskState::Free,
+                DiskState::Free,
+                DiskState::Held,
+            ),
+            (
+                Permission::Approved(Access::ReadOnly),
+                DiskState::ReadOnly,
+                DiskState::ReadOnly,
+                DiskState::Held,
+            ),
+        ] {
+            let disks = vec![(checked.identity.clone(), checked.sequence)];
+            let grant = Grant { key: key(1), permission, disks };
+            assert_eq!(grant.for_device(), for_device, "{permission:?}");
+            assert_eq!(grant.for_disk(&checked), for_checked, "{permission:?}");
+            // Another card in a reader, and a disk that has another size now.
+            for other in &others {
+                assert_eq!(grant.for_disk(other), for_others, "{permission:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_grant_that_cannot_be_deleted_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let grants = Grants::in_directory(dir.path());
+        fs::create_dir_all(grants.file(&key(1)).join("x")).unwrap();
+        assert!(grants.remove(&key(1)).is_err());
+        fs::create_dir(grants.marker()).unwrap();
+        assert!(grants.clear().is_err());
     }
 
     #[test]

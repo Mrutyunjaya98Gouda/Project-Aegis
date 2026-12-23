@@ -131,7 +131,7 @@ impl Interface {
             (0x0e, ..) => "video",
             (0xe0, ..) => "wireless adapter",
             (0xfe, 1, _) => "firmware update",
-            _ => "vendor-specific",
+            _ => "vendor-specific, may act as anything",
         }
     }
 }
@@ -157,7 +157,9 @@ pub fn clean_text(text: &str) -> String {
             '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' => {
                 '\u{fffd}'
             }
-            '\u{feff}' => '\u{fffd}',
+            '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}' => {
+                '\u{fffd}'
+            }
             c if c.is_control() => '\u{fffd}',
             c => c,
         })
@@ -239,6 +241,27 @@ mod tests {
         let mut raw = good;
         raw[17] = 2;
         assert!(parse(&raw).is_err());
+        assert!(parse(&device(0, &[])).is_err(), "no configuration at all");
+        // A configuration that is shorter than its own beginning, and an interface that is.
+        let mut raw = device(0, &[&[(8, 6, 0x50)]]);
+        raw[20] = 8;
+        assert!(parse(&raw).is_err());
+        let mut raw = device(0, &[&[(8, 6, 0x50)]]);
+        raw[27] = 8;
+        raw.pop();
+        raw[20] -= 1;
+        assert_eq!(parse(&raw).unwrap_err(), "an interface descriptor is too short");
+    }
+
+    #[test]
+    fn each_function_is_named_once() {
+        let raw = device(0, &[&[(3, 1, 1), (3, 1, 1), (3, 0, 0), (3, 0, 5), (0xff, 0, 0)]]);
+        let expected = [
+            "keyboard",
+            "input device, may act as a keyboard",
+            "vendor-specific, may act as anything",
+        ];
+        assert_eq!(labels(&parse(&raw).unwrap().interfaces), expected);
     }
 
     #[test]

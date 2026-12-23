@@ -1,23 +1,11 @@
-# Protects USB disks before any other program hears of them.
-# Does nothing until the daemon has been started, and after `aegisctl recover`.
+# The part of 59-aegis.rules that must come after the rules of the system.
 
-ACTION=="remove", GOTO="aegis_end"
-TEST!="/run/aegis/enforcing", GOTO="aegis_end"
-# Not written as SUBSYSTEMS!="usb": that is true if any parent is something else.
-SUBSYSTEM=="block|scsi_generic|bsg", SUBSYSTEMS=="usb", GOTO="aegis_begin"
-GOTO="aegis_end"
+ACTION=="remove", GOTO="aegis_late_end"
+ENV{AEGIS_STATE}!="held|read-only", GOTO="aegis_late_end"
 
-LABEL="aegis_begin"
-# If the program fails, this value stays.
-ENV{AEGIS_STATE}="held"
-IMPORT{program}="/usr/lib/aegis/aegis-udev %p"
+# The person at the screen gets no access of their own.
+TAG-="uaccess"
+# No desktop program should mount it, and no service should start because of it.
+ENV{AEGIS_STATE}=="held", SUBSYSTEM=="block", ENV{UDISKS_IGNORE}="1", ENV{SYSTEMD_READY}="0"
 
-# Not checked yet: no other account may open it, and no desktop program should mount it.
-ENV{AEGIS_STATE}=="held", OWNER:="root", GROUP:="root", MODE:="0400", TAG-="uaccess", \
-    ENV{UDISKS_IGNORE}="1", ENV{SYSTEMD_READY}="0"
-
-# Raw SCSI commands would get around the write protection of a read-only disk.
-ENV{AEGIS_STATE}=="read-only", SUBSYSTEM=="scsi_generic|bsg", OWNER:="root", GROUP:="root", \
-    MODE:="0400", TAG-="uaccess"
-
-LABEL="aegis_end"
+LABEL="aegis_late_end"

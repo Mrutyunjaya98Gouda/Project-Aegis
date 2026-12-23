@@ -178,6 +178,25 @@ def test_the_recover_command(aegis, check_normal):
     assert aegis.ctl("status").ok
 
 
+def test_recovering_from_a_lockout(aegis, disk):
+    # What OPERATION.md says for somebody whose keyboard does not work any more.
+    machine = aegis.machine
+    machine.plug("usb-kbd", PORT)
+    keyboard = aegis.wait(PORT, "waiting")
+    machine.plug_disk(disk(), 3)
+    waiting = aegis.wait(3, "waiting")
+    assert not aegis.is_on(keyboard) and not aegis.is_on(waiting)
+    machine.run("systemctl stop aegis")
+    # Without the option, only devices that are connected from now on work.
+    assert "Switched on" not in aegis.ctl("recover").out
+    assert not aegis.is_on(keyboard)
+    assert aegis.ctl("recover --connected").out.count("Switched on") == 2
+    assert aegis.is_on(keyboard) and aegis.is_on(waiting)
+    machine.wait("grep -q 'QEMU USB Keyboard' /proc/bus/input/devices && ls /sys/block | grep ^sd")
+    machine.run("systemctl start aegis")
+    assert aegis.in_port(PORT)["status"] == "trusted"
+
+
 def test_the_kernel_parameter_disables_the_service(aegis, check_normal):
     aegis.machine.reboot(kernel_args="aegis.disable")
     assert aegis.machine.out("systemctl is-active aegis", check=False) == "inactive"

@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-COMMIT=2770bafe3fe185ca7a506882479ea41a48a664f6
+COMMIT=bef040dc79bd9b838df921afbbfa3c80e66e9f9c # v2.0.0, which made the format final
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -13,8 +13,9 @@ git init -q "$WORK/original"
 git -C "$WORK/original" fetch -q --depth 1 \
     https://github.com/Mrutyunjaya98Gouda/Tamper-Evident-Logging-System "$COMMIT"
 git -C "$WORK/original" checkout -q FETCH_HEAD
-diff "$WORK/original/docs/vectors/example.jsonl" aegis-audit/tests/vectors/example.jsonl
-diff "$WORK/original/docs/vectors/example.jsonl.head" aegis-audit/tests/vectors/example.jsonl.head
+for vector in aegis-audit/tests/vectors/*; do
+    diff "$WORK/original/docs/vectors/$(basename "$vector")" "$vector"
+done
 
 python3 -m venv "$WORK/venv"
 "$WORK/venv/bin/pip" install -q "$WORK/original[signing]"

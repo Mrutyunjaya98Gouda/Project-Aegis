@@ -19,8 +19,14 @@
 | A device with broken descriptors or a hostile name | Quarantined. The name cannot control a terminal or a page | `test_broken_descriptors_are_quarantined`, `test_a_name_cannot_control_the_terminal`, `a device name cannot add to the page` |
 | A disk that attacks the scanner | The scanner is a process of another account, without network, files or privileges | `aegis-analysis/src/worker.rs`, checked by the daemon at each start |
 | A program that writes to a disk during the scan, or after an approval for reading | Refused by the kernel | `test_nothing_can_write_during_a_scan`, `test_a_disk_approved_for_reading_cannot_be_written` |
+| A program of an ordinary account that sends raw commands to a disk approved for reading | Refused: the nodes for that are closed, whatever number the disk pretends to have | `test_raw_commands_to_a_disk_approved_for_reading_are_refused`, `test_usbfs_is_no_way_around_the_write_protection` |
+| A disk with the UUID or label of another one | Gets no name in `/dev/disk` before it is approved, and udev does not look at its file systems | `test_an_unapproved_disk_cannot_take_the_name_of_another` |
+| A device that waits until Aegis has asked it for the last time, and then changes | Linux uses what it read when the device was connected | `test_a_device_that_changes_during_the_approval_gains_nothing` |
+| A hub that claims to have thousands of ports | After 60 connections in a minute behind one port of the computer, more are neither scanned nor recorded | `a_hub_with_many_ports_cannot_flood_the_log` |
+| A member of the group who blocks the socket | Root and the other members still get in | `test_a_member_cannot_keep_root_from_the_socket` |
 | An account outside of the group `aegis` | Cannot ask or decide | `test_only_the_right_people_may_decide` |
 | Somebody who edits or shortens the log, without the keys | `aegisctl verify-log` fails | `test_the_audit_log_shows_changes` |
+| Somebody who has only the MAC key of the log | Cannot add or replace entries, because the head is signed with another key | `the_mac_key_is_not_enough_to_add_entries`, `the_mac_key_is_not_enough_to_replace_the_end` |
 | A crash, a full disk or a wrong setting | New devices stay off | `test_lifecycle.py` |
 
 ## Not protected
@@ -35,6 +41,13 @@
 - **Identity is what the device claims.** Name, serial number and IDs can be copied. This matters
   most for `--remember`, which is therefore bound to the port and only for root.
 - **A USB Killer**, which destroys hardware with high voltage. No software can stop it.
+- **After the approval, a disk can use the UUID or label of another one.** Do not approve a disk
+  of a stranger on a computer that mounts by label.
+- **Another device in the port after a suspend.** Linux takes a device with the same descriptors and
+  serial number for the one from before, and Aegis then does too. This is from the documentation
+  of Linux and was not tested.
+- **Somebody without keys can put back an older copy of the whole log,** head included. Only a copy
+  elsewhere shows that.
 - **Faults in the kernel's USB code** that a device reaches before Aegis sees it. The kernel reads
   the descriptors of every device.
 - **Root.** Whoever is root can stop Aegis, read its keys and write a new log. To notice that, copy

@@ -37,10 +37,18 @@ is still scanned.
 
 **An event that cannot be logged stops an approval.** Blocking always works, even with a full disk.
 
+**An entry that the signed head does not count is removed at the next start, and never signed.** It
+can be from a crash, or from somebody who has only the MAC key, and nothing tells the two apart. The
+approval that it may describe is recorded again as `device_stays_on`.
+
+**No node of a device that waits, or of a disk approved for reading, is open to other accounts.** The
+write protection of the kernel only covers ordinary writes. The price is that programs which talk
+to USB devices directly see a phone or a programmer only once it is approved.
+
 **The log format is that of Tamper-Evident-Logging-System**, written again in Rust in the crate
 `aegis-audit`, and checked in CI against the original program and its test vectors. The daemon would
-otherwise need Python. The format may change before its version 2.0.0; `FORMAT_VERSION` is checked
-when a log is read.
+otherwise need Python. The format is final since its version 2.0.0. `FORMAT_VERSION` is checked
+when a log is read. Aegis does not know the segments of that format and refuses them.
 
 **Threads instead of an async runtime.** The daemon has few devices and few clients, and blocking
 system calls.

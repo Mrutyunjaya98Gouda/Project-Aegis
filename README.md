@@ -117,6 +117,8 @@ To remove it: `sudo apt remove aegis`. USB then works as before.
 | Tests in a virtual machine | An ordinary Ubuntu in QEMU, with emulated disks, keyboards, hubs and controllers, and with devices written in Python that lie, change or are broken. On both versions, for each change: [tests/vm](tests/vm) |
 | Statements about the kernel | Each has a test: [KERNEL.md](docs/KERNEL.md) |
 | Audit log | Checked by the original program of [Tamper-Evident-Logging-System](https://github.com/Mrutyunjaya98Gouda/Tamper-Evident-Logging-System): [audit-format.sh](tests/audit-format.sh) |
+| Attacks | What a review found, and how each way is closed: [test_attacks.py](tests/vm/test_attacks.py) |
+| Comparison | With USBGuard, run against the same devices, and where that is the better choice: [COMPARISON.md](docs/COMPARISON.md) |
 | Fuzzing | Everything that a device, a program or a changed log can send: [fuzz](fuzz) |
 
 ## Development

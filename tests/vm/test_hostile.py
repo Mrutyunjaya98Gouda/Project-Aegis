@@ -82,6 +82,9 @@ def test_a_hundred_quick_connections_do_not_stop_the_protection(aegis):
     for _ in range(100):
         with gadget.plugged(aegis.machine, PORT):
             time.sleep(0.05)
+    # Linux waits 2 seconds for a port to become quiet, and otherwise ignores what is in it
+    # until it is plugged in again: "connect-debounce failed".
+    time.sleep(3)
     with gadget.plugged(aegis.machine, PORT):
         device = aegis.wait(PORT, "waiting")
         assert not aegis.is_on(device)

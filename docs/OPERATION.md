@@ -7,7 +7,7 @@
 | Setting | Default | Meaning |
 |---|---|---|
 | `scan.limit_mib` | 4096 | How much of each disk is read. 0 reads all of it |
-| `scan.timeout_secs` | 900 | How long one scan may take. What was read until then counts as a part |
+| `scan.timeout_secs` | 900 | How long one scan may take, a week at most. What was read until then counts as a part |
 | `scan.rules` | `/usr/share/aegis/rules`, `/etc/aegis/rules.d` | Directories with `*.yar` files |
 | `policy.allow_hubs` | true | Hubs work without approval. Devices behind them do not |
 | `policy.boot_settle_secs` | 5 | During the boot, wait until no USB device has appeared for this long, and trust those that did |
@@ -51,6 +51,9 @@ card was changed at that moment. `aegisctl rescan ID`.
 **The service does not start.** `journalctl -u aegis -n 20` names the line of the settings or the
 rule. Another cause: a changed audit log. Aegis keeps it under another name, reports it in
 `aegisctl status`, and starts a new one.
+
+**"The audit log is missing".** Somebody deleted it. Aegis started a new one, and the warning goes away
+with the next start.
 
 **A phone or a firmware updater does not work.** Such devices disconnect and return as another
 device. Approve each one.

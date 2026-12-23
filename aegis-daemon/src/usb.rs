@@ -250,6 +250,14 @@ pub fn allow_new_devices() -> io::Result<()> {
     Ok(())
 }
 
+impl UsbDevice {
+    /// Has udev apply its rules again, which decide who may open its node. A device that was
+    /// switched on is announced as if it was new, because it is for all other programs.
+    pub fn announce(&self, is_on: bool) -> io::Result<()> {
+        self.write("uevent", if is_on { "add" } else { "change" })
+    }
+}
+
 /// Decides whether the interfaces of devices on this device's controller may be used as
 /// soon as they appear.
 pub fn set_interface_default(device: &UsbDevice, allow: bool) -> io::Result<()> {
@@ -295,5 +303,38 @@ mod tests {
         fs::remove_file(directory.path().join("devnum")).unwrap();
         let error = device.wait_until_known(Duration::from_secs(60)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn another_device_in_the_same_place_is_never_used() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("1-2");
+        fs::create_dir(&path).unwrap();
+        let old = device(&path);
+        fs::write(path.join("authorized"), "0\n").unwrap();
+        assert!(!old.is_authorized().unwrap());
+        fs::rename(&path, root.path().join("gone")).unwrap();
+        fs::create_dir(&path).unwrap();
+        let new = device(&path);
+        fs::write(path.join("authorized"), "0").unwrap();
+        assert_ne!(old.key, new.key);
+        // What is written through the old one does not reach the new one.
+        old.write("authorized", "1").unwrap();
+        assert!(old.is_authorized().unwrap() && !new.is_authorized().unwrap());
+        assert!(UsbDevice::reopen(&old.key).is_err());
+    }
+
+    #[test]
+    fn only_interfaces_of_the_device_itself_are_listed() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("1-2");
+        for name in ["1-2:1.1", "1-2:1.0", "1-2.1", "power"] {
+            fs::create_dir_all(path.join(name)).unwrap();
+        }
+        let device = device(&path);
+        assert_eq!(device.interfaces().unwrap(), ["1-2:1.0", "1-2:1.1"]);
+        fs::write(path.join("busnum"), "many").unwrap();
+        assert_eq!(device.number("busnum").unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert!(device.fresh_descriptors().is_err());
     }
 }

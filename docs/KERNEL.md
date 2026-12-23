@@ -26,6 +26,14 @@ These facts have no test of their own in that file:
   tries that waited for the link `driver` first. Aegis waits (`wait_until_known`).
 - A disk is in sysfs for a moment before it can be opened, so Aegis tries again. CI showed that on
   5.15.
+- Linux takes the interfaces of a device from the descriptors that it read when the device was
+  connected, and does not ask again when it is switched on
+  (`test_a_device_that_changes_during_the_approval_gains_nothing`).
+- `BLKROSET` does not stop `SG_IO` on the disk's own node, if that is open for writing, nor
+  transfers through usbfs. Both attacks work in `tests/vm/test_attacks.py` for root. For everybody
+  else, Aegis closes the nodes.
+- udev sets the owner of most nodes only for the action `add`. So Aegis announces an approved
+  device with `add`, as if it was new.
 - Linux creates the node of a new disk for root only. udev opens it to others and tells programs
   about it after its rules have run, and those rules set the write protection. In between, a
   program of root could write.

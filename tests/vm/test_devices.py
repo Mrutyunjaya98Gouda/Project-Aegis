@@ -350,3 +350,14 @@ def test_a_changed_audit_log_is_reported_and_kept(aegis):
     assert aegis.ctl("verify-log").ok
     machine.run("systemctl restart aegis")
     assert aegis.ctl("status").ok
+
+
+def test_a_lost_permission_means_off(aegis, plugged, disk):
+    plugged(disk())
+    device = aegis.wait(PORT, "waiting")
+    aegis.ctl(f"approve {device['id']} --read-write")
+    # An empty file, as after a full disk, is as good as none.
+    aegis.machine.run("truncate -s 0 /run/aegis/grants/*")
+    aegis.wait(PORT, "waiting")
+    assert aegis.machine.disks() == []
+    assert not aegis.is_on(device)

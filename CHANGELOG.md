@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.2.0 (not released)
+## 0.2.0
+
+A beta for trying out. It was tested with emulated devices only, not with real hardware, and nobody
+independent has reviewed its security. The open points: docs/READINESS.md
 
 A new start. Nothing of the settings, the messages or the log of 0.1 can be used.
 
@@ -9,8 +12,9 @@ A new start. Nothing of the settings, the messages or the log of 0.1 can be used
 - Scan of write-protected disks, by a process without privileges.
 - Approval for reading only, which the kernel enforces.
 - `aegisctl`, Debian packages, recovery, and a kernel parameter that disables the service.
-- Audit log in the format of Tamper-Evident-Logging-System.
+- Signed audit log in the format 2.0.0 of Tamper-Evident-Logging-System.
 - Tests with emulated devices in a virtual machine.
+- A comparison with USBGuard, which anyone can repeat.
 
 ### Fixed
 - The write protection never worked, a disk that could not be read counted as clean, and a second
