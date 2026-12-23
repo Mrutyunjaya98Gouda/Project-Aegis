@@ -8,7 +8,16 @@ What Aegis does better than the alternatives, and what they do better. As of 23 
 here that was **run**: version 1.1.2 from Ubuntu 24.04 with its own settings, against the same
 emulated devices, in the same virtual machine. The newest version, 1.1.4, was not tried.
 
-RESULTS
+| | USBGuard | Aegis |
+|---|---|---|
+| New keyboard | off | off |
+| Disk that is also a keyboard | off | off |
+| Time until a 64 MiB disk can be approved | 0.8 s | 6.1 s |
+| Known pattern on a disk, shown before the approval | no | yes |
+| Write to a disk after a plain approval | possible | refused |
+| Last line of the audit log deleted | no command to check it | noticed |
+| Memory of the service | 11 MiB | 18 MiB |
+| New keyboard after the service was stopped | off | off |
 
 To repeat it: `tests/vm/build-image.sh`, `packaging/build-deb.sh`, then
 `python3 tests/vm/compare_usbguard.py`. The machine is emulated without KVM, so the times only

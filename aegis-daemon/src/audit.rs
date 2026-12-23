@@ -358,6 +358,25 @@ mod tests {
             audit.record("test", "me", "", object([])).unwrap();
         }
         assert_eq!(audit.recent.len(), RECENT);
+        let mut long = self::audit(dir.path(), u64::MAX);
+        for _ in 0..RECENT + 5 {
+            long.record("test", "me", "", object([])).unwrap();
+        }
+        let mut again = self::audit(dir.path(), u64::MAX);
+        again.open().unwrap();
+        assert_eq!(again.recent.len(), RECENT);
+    }
+
+    #[test]
+    fn a_lost_half_of_the_log_is_not_a_new_start() {
+        for lost in ["audit.jsonl", "audit.jsonl.head"] {
+            let dir = tempfile::tempdir().unwrap();
+            audit(dir.path(), u64::MAX).open().unwrap();
+            fs::remove_file(dir.path().join(lost)).unwrap();
+            let mut second = audit(dir.path(), u64::MAX);
+            second.open().unwrap();
+            assert!(second.warning.unwrap().contains("missing"), "{lost}");
+        }
     }
 
     #[test]

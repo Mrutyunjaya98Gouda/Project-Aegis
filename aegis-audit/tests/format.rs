@@ -327,6 +327,11 @@ fn a_damaged_head_is_named() {
     let result = verify(&path, Some(&keys().mac), None).unwrap();
     assert!(result.problems[0].contains("head file is damaged"));
     assert!(matches!(Log::open(&path, keys(), |_| ()), Err(Error::Integrity(_))));
+    // The signature is right, but the other key is not the one of this log.
+    let (dir_of_other, other) = sample(2);
+    let mut mixed = Keys::load(dir_of_other.path()).unwrap();
+    mixed.mac = [1; 32];
+    assert!(matches!(Log::open(&other, mixed, |_| ()), Err(Error::Integrity(_))));
     // What cannot be read at all is another kind of error, and never a pass.
     fs::remove_file(&head_path).unwrap();
     fs::create_dir(&head_path).unwrap();

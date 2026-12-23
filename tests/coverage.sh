@@ -31,9 +31,9 @@ cargo test --release --locked
 
 AEGIS_BIN="$CARGO_TARGET_DIR/release" packaging/build-deb.sh
 export AEGIS_COVERAGE="$PROFILES"
-printf '%s\n' tests/vm/test_{lifecycle,devices,attacks,hostile}.py |
+printf '%s\n' lifecycle devices attacks hostile |
     xargs -P "${MACHINES:-3}" -I {} \
-        python3 -m pytest -q --basetemp="$CARGO_TARGET_DIR/run/{}" {}
+        python3 -m pytest -q --basetemp="$CARGO_TARGET_DIR/run-{}" tests/vm/test_{}.py
 
 find "$PROFILES" -name '*.profraw' > "$CARGO_TARGET_DIR/profiles.txt"
 "$TOOLS/llvm-profdata" merge -sparse -f "$CARGO_TARGET_DIR/profiles.txt" \
