@@ -26,9 +26,9 @@ mmdebstrap --mode=root --variant=minbase \
     --include="$(IFS=,; echo "${PACKAGES[*]}")" \
     --aptopt='APT::Install-Recommends "false"' \
     "$SUITE" "$ROOT" \
-    "deb http://archive.ubuntu.com/ubuntu $SUITE main universe" \
-    "deb http://archive.ubuntu.com/ubuntu $SUITE-updates main universe" \
-    "deb http://security.ubuntu.com/ubuntu $SUITE-security main universe"
+    "deb https://archive.ubuntu.com/ubuntu $SUITE main universe" \
+    "deb https://archive.ubuntu.com/ubuntu $SUITE-updates main universe" \
+    "deb https://security.ubuntu.com/ubuntu $SUITE-security main universe"
 
 echo aegis-test > "$ROOT/etc/hostname"
 echo '/dev/vda / ext4 defaults 0 1' > "$ROOT/etc/fstab"
