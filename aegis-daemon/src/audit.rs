@@ -170,10 +170,7 @@ impl Audit {
         let log = self.log.as_mut().expect("it was opened above");
         match log.append(event, actor, description, metadata.clone()) {
             Ok(entry) => {
-                if self.recent.len() == RECENT {
-                    self.recent.pop_front();
-                }
-                self.recent.push_back(for_display(entry));
+                self.show(entry);
                 Ok(())
             }
             Err(Error::Integrity(_)) => {
@@ -181,11 +178,18 @@ impl Audit {
                 self.open()?;
                 let log = self.log.as_mut().expect("it was opened above");
                 let entry = log.append(event, actor, description, metadata)?;
-                self.recent.push_back(for_display(entry));
+                self.show(entry);
                 Ok(())
             }
             Err(e) => Err(e),
         }
+    }
+
+    fn show(&mut self, entry: Entry) {
+        if self.recent.len() >= RECENT {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(for_display(entry));
     }
 
     fn rotate(&mut self) -> Result<(), Error> {
@@ -337,5 +341,36 @@ mod tests {
         fs::create_dir(&blocked).unwrap();
         audit.record("test", "me", "", object([])).unwrap();
         assert_eq!(audit.entries(), 2);
+    }
+
+    #[test]
+    fn a_long_life_does_not_fill_the_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut audit = audit(dir.path(), u64::MAX);
+        audit.open().unwrap();
+        for _ in 0..RECENT + 5 {
+            audit.record("test", "me", "", object([])).unwrap();
+        }
+        assert_eq!(audit.recent.len(), RECENT);
+        // Also after somebody changed the log, and after a restart.
+        fs::write(dir.path().join("audit.jsonl"), "").unwrap();
+        for _ in 0..5 {
+            audit.record("test", "me", "", object([])).unwrap();
+        }
+        assert_eq!(audit.recent.len(), RECENT);
+    }
+
+    #[test]
+    fn a_failed_log_that_cannot_be_kept_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut first = audit(dir.path(), u64::MAX);
+        first.open().unwrap();
+        // A log that is a directory can be neither read nor taken for a missing one.
+        let path = dir.path().join("audit.jsonl");
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(audit(dir.path(), u64::MAX).open().is_err());
+        assert!(first.record("test", "me", "", object([])).is_err());
+        assert!(path.is_dir());
     }
 }

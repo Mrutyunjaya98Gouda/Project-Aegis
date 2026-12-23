@@ -270,4 +270,17 @@ mod tests {
         std::fs::write(dir.path().join("b.yar"), "rule b { condition: }").unwrap();
         assert!(crate::load_rules(&[dir.path().into()]).is_err());
     }
+
+    #[test]
+    fn a_flood_of_findings_is_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let rules: String = (0..MAX_FINDINGS + 20)
+            .map(|n| format!("rule r{n} {{ meta: other = \"x\" number = 1 condition: true }}\n"))
+            .collect();
+        std::fs::write(dir.path().join("a.yar"), rules).unwrap();
+        let rules = crate::load_rules(&[dir.path().into()]).unwrap();
+        let report = scan(&rules, &disk(512, &[]), 512, u64::MAX, LONG).unwrap().report;
+        assert_eq!(report.findings.len(), MAX_FINDINGS);
+        assert!(report.findings.iter().all(|f| f.description.is_empty() && f.offset == 0));
+    }
 }

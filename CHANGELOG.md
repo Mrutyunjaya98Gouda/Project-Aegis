@@ -11,6 +11,7 @@ A new start. Nothing of the settings, the messages or the log of 0.1 can be used
 - `aegisctl`, Debian packages, recovery, and a kernel parameter that disables the service.
 - Audit log in the format of Tamper-Evident-Logging-System.
 - Tests with emulated devices in a virtual machine.
+- A comparison with USBGuard, which anyone can repeat.
 
 ### Fixed
 - The write protection never worked, a disk that could not be read counted as clean, and a second

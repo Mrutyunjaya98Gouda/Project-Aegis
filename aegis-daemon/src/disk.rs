@@ -224,4 +224,58 @@ mod tests {
         assert_eq!(first.identity.bytes, 1 << 20);
         assert_ne!(first.sequence, second.sequence);
     }
+
+    /// A disk whose directory in sysfs has a certain name and device number.
+    fn pretend(root: &Path, name: &str, number: &str) -> Disk {
+        let device = root.join("1-2");
+        let path = device.join(format!("1-2:1.0/host1/target1:0:0/1:0:0:0/block/{name}"));
+        fs::create_dir_all(&path).unwrap();
+        for (attribute, value) in [("size", "8"), ("diskseq", "1"), ("dev", number)] {
+            fs::write(path.join(attribute), value).unwrap();
+        }
+        Disk::read(&path, &device).unwrap()
+    }
+
+    #[test]
+    fn only_the_right_node_is_opened() {
+        let root = tempfile::tempdir().unwrap();
+        // Not a disk, although even the number is the same.
+        let error = pretend(root.path(), "null", "1:3").open().unwrap_err();
+        assert!(error.to_string().contains("another device"), "{error}");
+        for number in ["", "1", "a:b", "1:"] {
+            assert!(pretend(root.path(), "null", number).open().is_err(), "{number:?}");
+        }
+        let missing = pretend(root.path(), "no-such-disk", "8:0");
+        assert!(is_not_ready(&missing.open().unwrap_err()));
+        assert!(is_not_ready(&missing.set_read_only(true).unwrap_err()));
+        assert!(!is_not_ready(&io::ErrorKind::InvalidData.into()));
+        assert!(missing.check_unused().is_err() && missing.flush().is_err());
+    }
+
+    #[test]
+    fn partitions_are_announced_with_their_disk() {
+        let root = tempfile::tempdir().unwrap();
+        let disk = pretend(root.path(), "null", "1:3");
+        for name in ["null1", "queue"] {
+            fs::create_dir(disk.sysfs.join(name)).unwrap();
+        }
+        fs::write(disk.sysfs.join("null1/partition"), "1").unwrap();
+        assert_eq!(disk.partitions().unwrap(), [disk.sysfs.join("null1")]);
+        disk.announce().unwrap();
+        for path in [disk.sysfs.clone(), disk.sysfs.join("null1")] {
+            assert_eq!(fs::read_to_string(path.join("uevent")).unwrap(), "add");
+        }
+    }
+
+    #[test]
+    fn what_is_not_a_disk_of_the_device_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let disk = pretend(root.path(), "sda", "8:0");
+        let device = root.path().join("1-2");
+        assert!(Disk::read(&disk.sysfs, &root.path().join("1-3")).is_err());
+        assert!(Disk::read(&device.join("1-2:1.0/host1"), &device).is_err());
+        assert!(Disk::read(&device, &device).is_err());
+        fs::write(disk.sysfs.join("size"), "-1").unwrap();
+        assert!(Disk::read(&disk.sysfs, &device).is_err());
+    }
 }

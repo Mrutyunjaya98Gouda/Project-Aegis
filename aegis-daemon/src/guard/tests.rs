@@ -33,6 +33,9 @@ struct World {
     changed: HashSet<Key>,
     in_use: bool,
     fail_switch_on: bool,
+    fail_switch_off: bool,
+    /// Still listed, but already unplugged when somebody looks closer.
+    vanishing: bool,
     /// Every disk that was ever switched on for writing or reading by an approval.
     accesses: Vec<(Key, Access)>,
 }
@@ -79,9 +82,14 @@ impl System for Fake {
         Ok(self.world().devices.iter().map(|(key, (on, _))| (key.clone(), *on)).collect())
     }
     fn describe(&self, key: &Key) -> io::Result<Description> {
-        self.world().devices.get(key).map(|d| d.1.clone()).ok_or(io::ErrorKind::NotFound.into())
+        let world = self.world();
+        let device = world.devices.get(key).filter(|_| !world.vanishing);
+        device.map(|d| d.1.clone()).ok_or(io::ErrorKind::NotFound.into())
     }
     fn switch_off(&self, key: &Key) -> io::Result<()> {
+        if self.world().fail_switch_off {
+            return Err(io::Error::other("the device is still on"));
+        }
         self.world().permissions.remove(key);
         let _ = self.switch(key, false);
         Ok(())
@@ -658,4 +666,151 @@ fn a_disk_removed_while_it_is_written_out_is_gone() {
     finish.send(()).unwrap();
     assert!(ejecting.join().unwrap().unwrap_err().contains("removed"));
     assert!(test.guard.devices().is_empty());
+}
+
+#[test]
+fn a_device_that_does_not_go_off_is_tried_again() {
+    // Whatever led there, the next update must not take it for a device that is off.
+    let restore = |test: &Test, key: &Key, expected: Status| {
+        test.guard.update().unwrap(); // fails as well
+        assert!(test.is_on(key));
+        test.fake.world().fail_switch_off = false;
+        test.guard.update().unwrap();
+        assert!(!test.is_on(key));
+        assert_eq!(test.device().status, expected);
+    };
+    // A new device that is on.
+    let mut test = Test::new();
+    test.fake.world().fail_switch_off = true;
+    let key = test.insert("1-1", true, descriptors_of(0, &[KEYBOARD]));
+    test.guard.update().unwrap();
+    restore(&test, &key, Status::Waiting);
+    // One that a person blocks. They are told.
+    test.approve(Access::Full).unwrap();
+    test.fake.world().fail_switch_off = true;
+    let error = test.guard.block(&test.device().id, &person(1000)).unwrap_err();
+    assert!(error.contains("still on"));
+    restore(&test, &key, Status::Blocked);
+    // One whose approval cannot be recorded.
+    let log = test.dir.path().join("audit.jsonl");
+    std::fs::remove_file(&log).unwrap();
+    std::fs::create_dir(&log).unwrap();
+    test.fake.world().fail_switch_off = true;
+    assert!(test.approve(Access::Full).unwrap_err().contains("audit log"));
+    restore(&test, &key, Status::Waiting);
+    // One that is unplugged. There is nothing to switch off, so it is just gone.
+    test.fake.world().fail_switch_off = true;
+    test.unplug(&key);
+    assert!(test.guard.devices().is_empty());
+}
+
+#[test]
+fn a_disk_that_does_not_go_off_is_not_called_ejected() {
+    let mut test = Test::new();
+    let key = test.plug(0, &[DISK]);
+    let id = test.settled().id;
+    test.approve(Access::ReadOnly).unwrap();
+    test.fake.world().fail_switch_off = true;
+    assert!(test.guard.eject(&id, &person(1000)).is_err());
+    assert!(test.guard.rescan(&id, &person(1000)).is_err());
+    let device = test.device();
+    assert_eq!((device.status, device.access), (Status::Approved, Some(Access::ReadOnly)));
+    assert!(test.is_on(&key));
+}
+
+#[test]
+fn a_block_holds_although_the_scan_switches_the_disk_on() {
+    for off_fails_at_the_end in [false, true] {
+        let mut test = Test::new();
+        let results = test.control_scans();
+        let key = test.plug(0, &[DISK]);
+        test.wait_for_scan(&key);
+        test.guard.block(&test.device().id, &person(1000)).unwrap();
+        // The scan had just been about to switch it on.
+        test.fake.switch(&key, true).unwrap();
+        test.fake.world().fail_switch_off = true;
+        test.guard.update().unwrap();
+        assert!(test.is_on(&key));
+        test.guard.stop(); // reports the failure, and does not crash
+        test.fake.world().fail_switch_off = off_fails_at_the_end;
+        results.send(scanned(Outcome::Clean)).unwrap();
+        assert_eq!(test.settled().status, Status::Blocked);
+        test.fake.world().fail_switch_off = false;
+        test.guard.update().unwrap();
+        assert!(!test.is_on(&key));
+    }
+}
+
+#[test]
+fn a_device_that_vanishes_while_somebody_looks_is_added_later() {
+    let fake = Fake::default();
+    let mut test = Test::stopped(fake.clone());
+    fake.world().vanishing = true;
+    test.insert("1-1", true, descriptors_of(0, &[KEYBOARD]));
+    test.guard.start().unwrap();
+    test.guard.update().unwrap();
+    assert!(test.guard.devices().is_empty());
+    fake.world().vanishing = false;
+    test.guard.update().unwrap();
+    assert_eq!(test.device().status, Status::Waiting);
+}
+
+#[test]
+fn a_changed_disk_that_vanishes_is_not_scanned() {
+    let mut test = Test::new();
+    let key = test.plug(0, &[DISK]);
+    test.settled();
+    test.approve(Access::ReadWrite).unwrap();
+    test.fake.world().changed.insert(key.clone());
+    test.fake.world().vanishing = true;
+    test.guard.update().unwrap();
+    assert!(!test.is_on(&key));
+    assert!(!test.events().contains(&"disk_changed".to_owned()));
+    test.unplug(&key);
+    assert!(test.guard.devices().is_empty());
+}
+
+#[test]
+fn what_makes_no_sense_is_refused() {
+    let mut test = Test::new();
+    let root = person(0);
+    let key = test.plug(0, &[KEYBOARD]);
+    let id = test.device().id;
+    let refused = |answer: Answer<Device>, why: &str| {
+        let error = answer.unwrap_err();
+        assert!(error.contains(why), "{error}");
+    };
+    refused(test.guard.approve("nothing", Access::Full, true, false, &root), "no device");
+    refused(test.approve(Access::ReadOnly), "not a disk");
+    refused(test.guard.approve(&id, Access::Full, false, true, &person(1000)), "only root");
+    refused(test.guard.eject(&id, &root), "not a disk");
+    refused(test.guard.rescan(&id, &root), "not a disk");
+    assert!(!test.is_on(&key));
+    test.approve(Access::Full).unwrap();
+    refused(test.approve(Access::Full), "on already");
+    test.unplug(&key);
+
+    let results = test.control_scans();
+    let key = test.plug(0, &[DISK]);
+    let id = test.device().id;
+    refused(test.approve(Access::ReadOnly), "being scanned");
+    refused(test.guard.eject(&id, &root), "being scanned");
+    results.send(scanned(Outcome::Findings)).unwrap();
+    test.settled();
+    refused(test.approve(Access::Full), "for reading");
+    refused(test.guard.eject(&id, &root), "off already");
+    refused(test.guard.approve(&id, Access::ReadOnly, true, true, &root), "cannot be remembered");
+    assert!(!test.is_on(&key));
+}
+
+#[test]
+fn a_scan_that_fails_leads_to_quarantine() {
+    let mut test = Test::new();
+    let results = test.control_scans();
+    test.plug(0, &[DISK]);
+    results.send(Err(anyhow::anyhow!("the scanner died"))).unwrap();
+    let device = test.settled();
+    assert_eq!(device.status, Status::Quarantined);
+    let scan = device.scan.unwrap();
+    assert_eq!((scan.outcome, scan.error.as_str()), (Outcome::Failed, "the scanner died"));
 }

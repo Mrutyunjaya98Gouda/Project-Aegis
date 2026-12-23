@@ -125,9 +125,18 @@ mod tests {
             "[scan]\nlimit_mib = 9223372036854775807",
             "[scan]\nrules = [\"rules\"]",
             "[audit]\nmax_size_mib = 0",
+            "[audit]\nmax_size_mib = 9223372036854775807",
             "[policy]\nallow_hubs = \"yes\"",
+            "[policy]\nboot_settle_secs = 61",
         ] {
             assert!(Config::parse(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn only_a_missing_file_means_the_defaults() {
+        assert_eq!(Config::load(Path::new("/does/not/exist")).unwrap(), Config::default());
+        // Something that is there but cannot be read must not switch settings off silently.
+        assert!(Config::load(Path::new("/")).unwrap_err().starts_with("/: "));
     }
 }

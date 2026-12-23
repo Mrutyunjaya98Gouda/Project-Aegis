@@ -1,9 +1,9 @@
-# Runs when a tag such as v0.2.0 is pushed. The result is a draft, which a person publishes.
+# A person starts it on master with "Run workflow". The result is a draft for the version in
+# Cargo.toml. GitHub makes the tag when a person publishes the draft.
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,8 +25,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The tag must be the version in Cargo.toml
-        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - name: Only a new version, and only from master
+        run: |
+          [[ $GITHUB_REF == refs/heads/master ]] || { echo "::error::Run this on master"; exit 1; }
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if gh release view "v$version" >/dev/null 2>&1; then echo "::error::v$version exists"; exit 1; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
       # The packages that the tests of this run have used.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -44,6 +51,6 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: release/SHA256SUMS
-      - run: gh release create "$GITHUB_REF_NAME" --draft --prerelease --verify-tag --title "Aegis ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md release/*
+      - run: gh release create "v$VERSION" --draft --prerelease --target "$GITHUB_SHA" --title "Aegis $VERSION" --notes-file CHANGELOG.md release/*
         env:
           GH_TOKEN: ${{ github.token }}

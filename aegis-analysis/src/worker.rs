@@ -166,4 +166,25 @@ mod tests {
             assert!(!text.chars().any(char::is_control), "{text:?}");
         }
     }
+
+    #[test]
+    fn a_scanner_that_gives_no_result_is_an_error() {
+        // The program that starts here is this test, which does not know the argument.
+        let disk = tempfile::tempfile().unwrap();
+        for limit_mib in [0, 5] {
+            let settings = config::Scan { limit_mib, ..Default::default() };
+            let user = (Uid::from_raw(1), Gid::from_raw(1));
+            let error = run(disk.try_clone().unwrap(), 0, &settings, user).unwrap_err();
+            assert!(error.to_string().contains("no valid result"), "{error}");
+        }
+    }
+
+    #[test]
+    fn the_scanner_does_not_run_as_root_or_by_hand() {
+        assert!(main(&[]).is_err());
+        for (uid, gid) in [(0, 1), (1, 0), (0, 0)] {
+            let result = drop_privileges(Uid::from_raw(uid), Gid::from_raw(gid));
+            assert!(result.unwrap_err().to_string().contains("must not run as root"));
+        }
+    }
 }

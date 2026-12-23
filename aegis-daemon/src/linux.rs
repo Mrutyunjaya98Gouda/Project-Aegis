@@ -461,3 +461,98 @@ pub fn check_kernel() -> anyhow::Result<()> {
     ensure!(version >= (5, 15), "Aegis needs Linux 5.15 or newer, this is {}", release.trim());
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    fn linux(run: &Path) -> Linux {
+        let account = (Uid::from_raw(1), Gid::from_raw(1));
+        let grants = Grants::in_directory(run);
+        Linux { grants, ..Linux::new(config::Scan::default(), account) }
+    }
+
+    fn report(outcome: Outcome, error: &str) -> ScanReport {
+        let (bytes_total, bytes_read) = (u64::MAX, 5);
+        ScanReport { outcome, bytes_total, bytes_read, findings: vec![], error: error.into() }
+    }
+
+    #[test]
+    fn the_worst_disk_decides() {
+        let all = [Outcome::Clean, Outcome::Partial, Outcome::Failed, Outcome::Findings];
+        for (i, a) in all.into_iter().enumerate() {
+            for (j, b) in all.into_iter().enumerate() {
+                let both = combine(report(a, ""), report(b, "b"));
+                assert_eq!(both.outcome, all[i.max(j)]);
+                assert_eq!((both.bytes_total, both.bytes_read), (u64::MAX, 10));
+                assert_eq!(both.error, "b");
+            }
+        }
+        assert_eq!(combine(report(Outcome::Failed, "a"), report(Outcome::Failed, "b")).error, "a");
+    }
+
+    #[test]
+    fn waiting_ends() {
+        let mut calls = 0;
+        let third = wait_until(Duration::from_secs(60), || {
+            calls += 1;
+            Ok(calls == 3)
+        });
+        assert!(third.unwrap());
+        assert!(!wait_until(Duration::ZERO, || Ok(false)).unwrap());
+        assert!(wait_until(Duration::ZERO, || Err(io::ErrorKind::NotFound.into())).is_err());
+    }
+
+    #[test]
+    fn only_a_few_scans_run_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let linux = linux(dir.path());
+        let (running, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..3 * MAX_SCANS {
+                scope.spawn(|| {
+                    let _slot = linux.scan_slot();
+                    most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    sleep(Duration::from_millis(20));
+                    running.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        assert_eq!(most.into_inner(), MAX_SCANS);
+        assert_eq!(*lock(&linux.scans), 0);
+    }
+
+    #[test]
+    fn nothing_is_done_with_a_device_that_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let linux = linux(dir.path());
+        let key = Key { port: "99-1".into(), devnum: 1, inode: 1 };
+        let description = Description {
+            raw_descriptors: vec![],
+            manufacturer: String::new(),
+            product: String::new(),
+            serial: String::new(),
+        };
+        let descriptors = Descriptors { class: 0, vendor_id: 1, product_id: 1, interfaces: vec![] };
+        linux.trust(&key).unwrap();
+        assert_eq!(linux.permission(&key), Some(Permission::Trusted));
+        assert!(linux.describe(&key).is_err() && linux.is_unchanged(&key).is_err());
+        assert!(linux.prepare_eject(&key).is_err());
+        // A failed attempt also takes the permission away.
+        assert!(linux.switch_on_hub(&key).is_err());
+        assert_eq!(linux.permission(&key), None);
+        assert!(linux.switch_on(&key, &description).is_err());
+        assert!(linux.scan(&key, &descriptors).is_err());
+        let access = Access::ReadOnly;
+        assert!(linux.switch_on_disk(&key, &description, &descriptors, access, None).is_err());
+        linux.trust(&key).unwrap();
+        linux.switch_off(&key).unwrap();
+        assert_eq!(linux.permission(&key), None);
+        assert!(!linux.is_enforcing());
+        linux.set_enforcing().unwrap();
+        assert!(linux.is_enforcing());
+    }
+}

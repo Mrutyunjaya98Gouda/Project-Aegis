@@ -160,3 +160,95 @@ fn respond(guard: &Arc<Guard>, request: Request, uid: u32) -> Response {
         Err(message) => Response::Error { message },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use aegis_common::config;
+    use nix::unistd::getuid;
+
+    use super::*;
+    use crate::audit::Audit;
+    use crate::linux::Linux;
+    use crate::remembered::Store;
+
+    /// These requests do not reach any device.
+    fn guard(dir: &Path) -> Arc<Guard> {
+        let system = Linux::new(config::Scan::default(), (Uid::from_raw(1), Gid::from_raw(1)));
+        let audit = Audit::new(&dir.join("audit.jsonl"), dir, u64::MAX);
+        let store = Store::load(&dir.join("remembered.json")).unwrap();
+        Guard::new(Box::new(system), config::Policy::default(), 1, audit, store)
+    }
+
+    fn ask(guard: &Arc<Guard>, uid: u32, request: &str) -> String {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        client.write_all(request.as_bytes()).unwrap();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        answer(&server, guard, uid).unwrap();
+        drop(server);
+        let mut answer = String::new();
+        client.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    #[test]
+    fn every_account_has_its_own_places() {
+        let clients = Clients::default();
+        let mut mine: Vec<_> =
+            (0..MAX_CLIENTS).map(|_| Place::take(&clients, 1000).unwrap()).collect();
+        assert!(Place::take(&clients, 1000).is_none());
+        assert!(Place::take(&clients, 0).is_some());
+        mine.pop();
+        assert!(Place::take(&clients, 1000).is_some());
+        drop(mine);
+        assert!(clients.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn time_is_up_even_if_there_is_something_to_read() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        client.write_all(b"x").unwrap();
+        let mut late = Until(&server, Instant::now());
+        assert_eq!(late.read(&mut [0]).unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(late.write(b"x").unwrap_err().kind(), io::ErrorKind::TimedOut);
+        let mut early = Until(&server, Instant::now() + TIMEOUT);
+        assert_eq!(early.read(&mut [0]).unwrap(), 1);
+        early.flush().unwrap();
+    }
+
+    #[test]
+    fn every_request_gets_one_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let guard = guard(dir.path());
+        for (request, expected) in [
+            (Request::Status, "enforcing"),
+            (Request::Devices, "devices"),
+            (Request::Remembered, "devices"),
+            (Request::AuditLog { limit: 5 }, "entries"),
+            (Request::Block { id: "x".into() }, "there is no device x"),
+            (Request::Eject { id: "x".into() }, "there is no device x"),
+            (Request::Rescan { id: "x".into() }, "there is no device x"),
+        ] {
+            let answer = ask(&guard, getuid().as_raw(), &serde_json::to_string(&request).unwrap());
+            assert!(answer.contains(expected) && answer.ends_with('\n'), "{request:?}: {answer}");
+        }
+        for request in ["", "\n", "{", "[]", "{\"no\":1}"] {
+            assert!(ask(&guard, 0, request).contains("the request is not valid"), "{request}");
+        }
+        let endless = "x".repeat(MAX_REQUEST_BYTES as usize + 100);
+        let (client, server) = UnixStream::pair().unwrap();
+        let writer =
+            thread::spawn(move || (&client).write_all(endless.as_bytes()).map(|()| client));
+        answer(&server, &guard, 0).unwrap();
+        drop(server);
+        let _ = writer.join().unwrap();
+    }
+
+    #[test]
+    fn forgetting_is_for_root_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let guard = guard(dir.path());
+        let request = serde_json::to_string(&Request::Forget { key: "x".into() }).unwrap();
+        assert!(ask(&guard, 4_000_000, &request).contains("only root"));
+        assert!(ask(&guard, 0, &request).contains("no remembered device"));
+    }
+}

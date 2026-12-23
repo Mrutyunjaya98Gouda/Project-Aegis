@@ -278,6 +278,131 @@ fn keys_are_private_and_not_replaced() {
     assert_eq!(format!("{first:?}"), "Keys(..)");
 }
 
+#[test]
+fn a_new_log_never_replaces_one() {
+    for keep in ["audit.jsonl", "audit.jsonl.head"] {
+        let (dir, path) = sample(1);
+        for name in ["audit.jsonl", "audit.jsonl.head"] {
+            if name != keep {
+                fs::remove_file(dir.path().join(name)).unwrap();
+            }
+        }
+        let before = fs::read(dir.path().join(keep)).unwrap();
+        assert!(Log::create(&path, Keys::load(dir.path()).unwrap()).is_err());
+        assert_eq!(fs::read(dir.path().join(keep)).unwrap(), before);
+    }
+}
+
+#[test]
+fn an_entry_that_is_too_large_is_refused() {
+    let (dir, path) = sample(1);
+    let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
+    let large = "x".repeat(1 << 20);
+    assert!(matches!(log.append("test", "me", &large, object([])), Err(Error::Unsupported(_))));
+    log.append("test", "me", "", object([])).unwrap();
+    assert!(is_intact(&path));
+    // Nor is one read.
+    assert!(Entry::from_line(format!("{large}\n").as_bytes()).unwrap_err().contains("too long"));
+}
+
+#[test]
+fn a_full_disk_is_an_error_and_leaves_no_trace() {
+    let (dir, path) = sample(0);
+    let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
+    let kept = dir.path().join("kept");
+    fs::rename(&path, &kept).unwrap();
+    std::os::unix::fs::symlink("/dev/full", &path).unwrap();
+    assert!(matches!(log.append("test", "me", "", object([])), Err(Error::Io(_))));
+    fs::rename(&kept, &path).unwrap();
+    assert_eq!(log.append("test", "me", "", object([])).unwrap().seq, 0);
+    assert!(is_intact(&path));
+}
+
+#[test]
+fn a_damaged_head_is_named() {
+    let (dir, path) = sample(2);
+    let head_path = path.with_extension("jsonl.head");
+    fs::write(&head_path, "{}\n").unwrap();
+    let keys = || Keys::load(dir.path()).unwrap();
+    let result = verify(&path, Some(&keys().mac), None).unwrap();
+    assert!(result.problems[0].contains("head file is damaged"));
+    assert!(matches!(Log::open(&path, keys(), |_| ()), Err(Error::Integrity(_))));
+    // What cannot be read at all is another kind of error, and never a pass.
+    fs::remove_file(&head_path).unwrap();
+    fs::create_dir(&head_path).unwrap();
+    assert!(verify(&path, Some(&keys().mac), None).is_err());
+    assert!(matches!(Log::open(&path, keys(), |_| ()), Err(Error::Io(_))));
+}
+
+#[test]
+fn a_log_is_only_valid_with_its_own_keys() {
+    let (_dir, path) = sample(12);
+    let other = SigningKey::from_bytes(&[1; 32]).verifying_key();
+    let by_mac = verify(&path, Some(&[1; 32]), None).unwrap();
+    // The head and ten entries. More would say nothing new.
+    assert_eq!(by_mac.problems.len(), 11);
+    assert_eq!(verify(&path, None, Some(&other)).unwrap().problems.len(), 1);
+}
+
+#[test]
+fn a_copy_can_be_checked_where_nothing_can_be_written() {
+    let (dir, path) = sample(2);
+    let copy = tempfile::tempdir().unwrap();
+    for name in ["audit.jsonl", "audit.jsonl.head"] {
+        fs::copy(dir.path().join(name), copy.path().join(name)).unwrap();
+    }
+    let keys = Keys::load(dir.path()).unwrap();
+    let copied = copy.path().join("audit.jsonl");
+    assert!(verify(&copied, Some(&keys.mac), None).unwrap().is_valid());
+    assert_eq!(fs::read_dir(copy.path()).unwrap().count(), 2, "checking left a file behind");
+    assert!(path.exists());
+}
+
+#[test]
+fn every_field_of_a_record_is_checked() {
+    let entry = fs::read_to_string(vectors()).unwrap();
+    let entry = entry.split_inclusive('\n').next().unwrap();
+    let head = fs::read_to_string(vectors().with_extension("jsonl.head")).unwrap();
+    let parse = |text: &str| aegis_audit::json::parse(text.trim_end().as_bytes()).unwrap();
+    let try_with = |record: &str, name: &str, value: Option<Json>| {
+        let Json::Object(mut fields) = parse(record) else { panic!("not an object") };
+        match value {
+            Some(value) => fields.insert(name.into(), value),
+            None => fields.remove(name),
+        };
+        let line = Json::Object(fields).to_canonical() + "\n";
+        if record == entry {
+            Entry::from_line(line.as_bytes()).map(drop)
+        } else {
+            Head::from_line(line.as_bytes()).map(drop)
+        }
+    };
+    for record in [entry, &head] {
+        let Json::Object(fields) = parse(record) else { panic!("not an object") };
+        for (name, value) in &fields {
+            assert!(try_with(record, name, Some(value.clone())).is_ok());
+            assert!(try_with(record, name, None).is_err(), "without {name}");
+            assert!(try_with(record, name, Some(Json::Null)).is_err(), "{name} is null");
+        }
+        assert!(try_with(record, "more", Some(Json::Null)).is_err());
+        assert!(try_with(record, "v", Some(3.into())).unwrap_err().contains("version 3"));
+        assert!(try_with(record, "time_ns", Some(u64::MAX.into())).is_err());
+    }
+    let upper = "AB".repeat(32);
+    for hash in ["", "ab", "xy", &upper, &"ab".repeat(33)] {
+        assert!(try_with(entry, "mac", Some(hash.into())).is_err(), "{hash}");
+        assert!(try_with(&head, "root", Some(hash.into())).is_err(), "{hash}");
+        assert!(try_with(&head, "log_id", Some(hash.into())).is_err(), "{hash}");
+    }
+    for signature in ["ab", "xy", &upper] {
+        assert!(try_with(&head, "signature", Some(signature.into())).is_err(), "{signature}");
+    }
+    assert!(try_with(&head, "signature", Some("".into())).is_ok(), "a log without signatures");
+    for line in [entry.trim_end(), "[]\n", "\n", ""] {
+        assert!(Entry::from_line(line.as_bytes()).is_err());
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 300, ..Default::default() })]
 
