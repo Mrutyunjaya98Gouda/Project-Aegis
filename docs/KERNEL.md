@@ -19,7 +19,11 @@ of Ubuntu 22.04 (5.15) and 24.04 (6.8).
 | Raw SCSI commands through `/dev/sg*` ignore `BLKROSET` | A limit. Aegis gives these nodes to root only |
 | A changed card in a reader gets a new `diskseq` | A changed card is scanned again |
 
-Two more facts have no test of their own:
+These facts have no test of their own in that file:
+- Linux announces a new device before it has finished with it. A device that is switched on in
+  between is configured a second time, and other drivers may take its new interfaces. In a loop
+  that switched devices on as early as possible, that happened in 3 of 12 tries, and in 0 of 12
+  tries that waited for the link `driver` first. Aegis waits (`wait_until_known`).
 - A disk is in sysfs for a moment before it can be opened, so Aegis tries again. CI showed that on
   5.15.
 - Linux creates the node of a new disk for root only. udev opens it to others and tells programs
