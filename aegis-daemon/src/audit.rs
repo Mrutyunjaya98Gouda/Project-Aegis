@@ -63,8 +63,17 @@ impl Audit {
     /// another name and is never continued: that would cover up the damage.
     pub fn open(&mut self) -> Result<(), Error> {
         self.log = None;
+        // The first log is made right after the keys. If there are keys, there was a log.
+        let had_keys = self.keys.join(aegis_audit::MAC_KEY_FILE).exists();
         let keys = Keys::load_or_create(&self.keys)?;
         if !self.path.exists() && !self.head_path(&self.path).exists() {
+            if had_keys {
+                let problem = "The audit log is missing, although there was one";
+                tracing::error!("{problem}");
+                self.warning = Some(format!("{problem}. A new one was started."));
+                self.log = Some(Log::create(&self.path, keys)?);
+                return self.record("audit_log_started", "aegis", problem, object([]));
+            }
             self.log = Some(Log::create(&self.path, keys)?);
             return self.record(
                 "audit_log_started",
@@ -81,8 +90,17 @@ impl Audit {
             recent.push_back(for_display(entry));
         }) {
             Ok(log) => {
+                let removed = log.removed_unconfirmed();
                 self.log = Some(log);
                 self.recent = recent;
+                if removed {
+                    self.record(
+                        "audit_log_repaired",
+                        "aegis",
+                        "An entry whose writing was never finished was removed",
+                        object([]),
+                    )?;
+                }
                 Ok(())
             }
             Err(Error::Integrity(problems)) => {
@@ -249,6 +267,46 @@ mod tests {
         audit.record("test", "me", "Second", object([])).unwrap();
         assert!(audit.warning.is_some());
         assert_eq!(audit.recent(1)[0].description, "Second");
+        assert!(is_valid(dir.path(), &dir.path().join("audit.jsonl")));
+    }
+
+    #[test]
+    fn a_deleted_log_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        let mut first = audit(dir.path(), u64::MAX);
+        first.open().unwrap();
+        assert!(first.warning.is_none());
+        let delete = || {
+            fs::remove_file(&path).unwrap();
+            fs::remove_file(first.head_path(&path)).unwrap();
+        };
+        delete();
+        let mut second = audit(dir.path(), u64::MAX);
+        second.open().unwrap();
+        assert!(second.warning.as_ref().unwrap().contains("missing"));
+        // Also while the daemon is running, and the event itself is not lost.
+        second.warning = None;
+        delete();
+        second.record("test", "me", "Second", object([])).unwrap();
+        assert!(second.warning.as_ref().unwrap().contains("missing"));
+        assert_eq!(second.recent(1)[0].description, "Second");
+    }
+
+    #[test]
+    fn an_entry_that_was_never_confirmed_leaves_a_trace() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut first = audit(dir.path(), u64::MAX);
+        first.open().unwrap();
+        let head_path = first.head_path(&first.path);
+        let head = fs::read(&head_path).unwrap();
+        first.record("lost", "me", "", object([])).unwrap();
+        fs::write(&head_path, head).unwrap(); // as if the power was cut before the head
+        let mut second = audit(dir.path(), u64::MAX);
+        second.open().unwrap();
+        let events: Vec<_> = second.recent(9).into_iter().map(|e| e.event).collect();
+        assert_eq!(events, ["audit_log_repaired", "audit_log_started"]);
+        assert!(second.warning.is_none());
         assert!(is_valid(dir.path(), &dir.path().join("audit.jsonl")));
     }
 

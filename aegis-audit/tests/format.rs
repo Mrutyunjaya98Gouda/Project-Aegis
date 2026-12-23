@@ -115,6 +115,103 @@ fn an_older_head_with_its_entries_is_a_known_limit() {
     assert!(is_intact(&path));
 }
 
+/// What somebody can write who has stolen the MAC key, but not the signing key.
+fn forge(path: &Path, mac: &[u8; 32], event_type: &str, count: usize) {
+    let head = Head::from_line(&fs::read(path.with_extension("jsonl.head")).unwrap()).unwrap();
+    let mut text = fs::read_to_string(path).unwrap();
+    let mut prev_hash = head.last_hash;
+    for i in 0..count as u64 {
+        let mut entry = Entry {
+            seq: head.size + i,
+            id: "00000000-0000-4000-8000-000000000000".into(),
+            time_ns: 1,
+            event_type: event_type.into(),
+            actor: "nobody".into(),
+            description: "Never happened".into(),
+            metadata: object([]),
+            prev_hash,
+            entry_hash: [0; 32],
+            mac: [0; 32],
+        };
+        entry.seal(mac);
+        prev_hash = entry.entry_hash;
+        text += &entry.to_line();
+    }
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn the_mac_key_is_not_enough_to_add_entries() {
+    for count in [1, 2, 3] {
+        let (dir, path) = sample(3);
+        let keys = Keys::load(dir.path()).unwrap();
+        forge(&path, &keys.mac, "forged", count);
+        let public_key = keys.signing.verifying_key();
+        for key in [Some(&keys.mac), None] {
+            let result = verify(&path, key, Some(&public_key)).unwrap();
+            assert!(!result.is_valid(), "{count} forged entries were accepted");
+        }
+        // The next writer must not sign them either.
+        let mut seen = Vec::new();
+        let opened = Log::open(&path, keys, |entry| seen.push(entry.event_type));
+        assert!(!seen.contains(&"forged".to_owned()));
+        match opened {
+            // A crash leaves one entry at most, and no caller was told that it is there.
+            Ok(log) => assert_eq!((count, log.head().size), (1, 3)),
+            Err(e) => assert!(count > 1 && matches!(e, Error::Integrity(_))),
+        }
+        assert_eq!(count == 1, !fs::read_to_string(&path).unwrap().contains("forged"));
+        assert_eq!(count == 1, is_intact(&path));
+    }
+}
+
+#[test]
+fn the_mac_key_is_not_enough_to_replace_the_end() {
+    // The thief puts an old signed head back and writes everything after it again.
+    let (dir, path) = sample(2);
+    let head_path = path.with_extension("jsonl.head");
+    let old = (fs::read(&path).unwrap(), fs::read(&head_path).unwrap());
+    let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
+    log.append("evidence", "system", "", object([])).unwrap();
+    fs::write(&path, old.0).unwrap();
+    fs::write(&head_path, old.1).unwrap();
+    let keys = Keys::load(dir.path()).unwrap();
+    forge(&path, &keys.mac, "forged", 1);
+    let public_key = keys.signing.verifying_key();
+    assert!(!verify(&path, Some(&keys.mac), Some(&public_key)).unwrap().is_valid());
+}
+
+#[test]
+fn a_writer_does_not_continue_after_a_head_that_it_did_not_sign() {
+    // The thief of the MAC key makes a new head. Continuing would sign what it says.
+    let (dir, path) = sample(2);
+    let head_path = path.with_extension("jsonl.head");
+    let keys = Keys::load(dir.path()).unwrap();
+    let mut head = Head::from_line(&fs::read(&head_path).unwrap()).unwrap();
+    head.seal(&keys.mac, &SigningKey::from_bytes(&[9; 32]));
+    let by_another_key = head.signature.clone();
+    for signature in [by_another_key, vec![7; 64], Vec::new()] {
+        head.signature = signature;
+        fs::write(&head_path, head.to_line()).unwrap();
+        let keys = Keys::load(dir.path()).unwrap();
+        assert!(matches!(Log::open(&path, keys, |_| ()), Err(Error::Integrity(_))));
+    }
+}
+
+#[test]
+fn a_log_with_segments_is_not_read_as_a_single_file() {
+    // A finished file of a rotated log. What follows it is in files that Aegis does not know.
+    let path = vectors().with_file_name("rotated.jsonl");
+    let keys = vector_keys();
+    let public_key = keys.signing.verifying_key();
+    assert!(!verify(&path, Some(&keys.mac), Some(&public_key)).unwrap().is_valid());
+    // Nor may a writer make such an entry, or continue behind one.
+    let (dir, path) = sample(1);
+    let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
+    let refused = log.append("tamperlog.close", "tamperlog", "", object([]));
+    assert!(matches!(refused, Err(Error::Unsupported(_))));
+}
+
 #[test]
 fn an_interrupted_write_is_repaired_at_every_length() {
     let (dir, path) = sample(2);
@@ -128,7 +225,9 @@ fn an_interrupted_write_is_repaired_at_every_length() {
         fs::write(&path, &full[..length]).unwrap();
         fs::write(&head_path, &head).unwrap();
         let mut log = Log::open(&path, Keys::load(dir.path()).unwrap(), |_| ()).unwrap();
-        assert_eq!(log.head().size, if length == full.len() { 3 } else { 2 });
+        assert_eq!(log.removed_unconfirmed(), length == full.len());
+        // Also a whole entry. Its writer was never told that it is there.
+        assert_eq!(log.head().size, 2);
         log.append("test", "system", "", object([])).unwrap();
         assert!(is_intact(&path));
     }

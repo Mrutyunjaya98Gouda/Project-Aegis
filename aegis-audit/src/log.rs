@@ -95,11 +95,17 @@ struct Reading {
     last_hash: Hash,
     /// Where the last complete entry ends.
     end: u64,
+    /// A whole entry follows that the head does not count.
+    unconfirmed: bool,
     problems: Vec<String>,
     notes: Vec<String>,
 }
 
 const INTERRUPTED: &str = "The last line is an interrupted write, which was never confirmed.";
+
+/// Event types that the format uses itself, to connect the files of a rotated log. Aegis
+/// only knows single files, and must not take one of several for the whole log.
+const RESERVED: &str = "tamperlog.";
 
 /// Reads `length` bytes of the log and compares them with the head.
 fn read_log(
@@ -113,6 +119,7 @@ fn read_log(
         tree: RootBuilder::default(),
         last_hash: genesis_hash(&head.log_id),
         end: 0,
+        unconfirmed: false,
         problems: Vec::new(),
         notes: Vec::new(),
     };
@@ -127,17 +134,34 @@ fn read_log(
         }
         let seq = r.tree.size();
         let is_last = r.end + line.len() as u64 == length;
-        let entry = match Entry::from_line(&line) {
-            Ok(entry) => entry,
-            Err(_) if is_last && (!line.ends_with(b"\n") || seq == head.size) => {
+        let entry = Entry::from_line(&line);
+        if seq >= head.size {
+            // The head is signed and does not count this. A correct `mac` changes nothing:
+            // it only proves that somebody with the MAC key wrote it.
+            if !is_last {
+                r.problems.push(format!(
+                    "Several entries from {seq} on are not covered by the signed head. A crash \
+                     leaves one at most."
+                ));
+            } else if entry.is_ok() {
+                r.unconfirmed = true;
+            } else {
                 r.notes.push(INTERRUPTED.into());
-                break;
             }
+            break;
+        }
+        let entry = match entry {
+            Ok(entry) => entry,
             Err(e) => {
                 r.problems.push(format!("Entry {seq} is damaged: {e}. The rest was not checked."));
                 break;
             }
         };
+        if entry.event_type.starts_with(RESERVED) {
+            r.problems.push(format!(
+                "Entry {seq} belongs to a log with several files, which Aegis does not write."
+            ));
+        }
         if entry.seq != seq || entry.prev_hash != r.last_hash {
             r.problems.push(format!("Entry {seq} does not follow the one before it."));
         }
@@ -219,10 +243,12 @@ pub fn verify(
     result.size = reading.tree.size();
     result.problems.extend(reading.problems);
     result.notes.extend(reading.notes);
-    if result.is_valid() && result.size > head.size {
-        let extra = format!("{} entries are newer than the head.", result.size - head.size);
-        // Only the key can tell an entry from before a crash from a forged one.
-        if key.is_some() { &mut result.notes } else { &mut result.problems }.push(extra);
+    if reading.unconfirmed {
+        result.problems.push(format!(
+            "Entry {} is not covered by the signed head. If a write was just interrupted, the \
+             next start of Aegis removes it.",
+            result.size
+        ));
     }
     Ok(result)
 }
@@ -235,6 +261,7 @@ pub struct Log {
     head: Head,
     tree: RootBuilder,
     end: u64,
+    removed_unconfirmed: bool,
 }
 
 impl Log {
@@ -258,7 +285,8 @@ impl Log {
             signature: Vec::new(),
             log_id,
         };
-        let mut log = Log { path: path.to_owned(), keys, head, tree, end: 0 };
+        let mut log =
+            Log { path: path.to_owned(), keys, head, tree, end: 0, removed_unconfirmed: false };
         log.save_head(log.head.last_hash)?;
         Ok(log)
     }
@@ -277,6 +305,9 @@ impl Log {
         if !head.mac_is_valid(&keys.mac) {
             return Err(damaged("its authentication tag is wrong".into()));
         }
+        if !head.signature_is_valid(&keys.signing.verifying_key()) {
+            return Err(damaged("it is not signed with the key of this log".into()));
+        }
         let file = match OpenOptions::new().read(true).write(true).open(path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return Err(Error::Integrity(vec!["The log file is missing.".into()]));
@@ -292,14 +323,20 @@ impl Log {
             file.set_len(reading.end)?;
             file.sync_all()?;
         }
-        let behind = reading.tree.size() > head.size;
-        let mut log =
-            Log { path: path.to_owned(), keys, head, tree: reading.tree, end: reading.end };
-        if behind {
-            // A crash between writing an entry and its head. The entry is authentic.
-            log.save_head(reading.last_hash)?;
-        }
-        Ok(log)
+        Ok(Log {
+            path: path.to_owned(),
+            keys,
+            head,
+            tree: reading.tree,
+            end: reading.end,
+            removed_unconfirmed: reading.unconfirmed,
+        })
+    }
+
+    /// Whether [`Log::open`] removed a whole entry that the signed head did not count. It is
+    /// from a write that a crash interrupted, or from somebody who has only the MAC key.
+    pub fn removed_unconfirmed(&self) -> bool {
+        self.removed_unconfirmed
     }
 
     pub fn head(&self) -> &Head {
@@ -321,9 +358,16 @@ impl Log {
         if !metadata.is_valid_metadata() {
             return Err(Error::Unsupported("the metadata of an entry must be an object"));
         }
+        if event_type.starts_with(RESERVED) {
+            return Err(Error::Unsupported("event types with `tamperlog.` are reserved"));
+        }
         let _lock = lock(&self.path, FlockArg::LockExclusive)?;
-        let file = OpenOptions::new().write(true).open(&self.path)?;
-        let on_disk = Head::from_line(&fs::read(beside(&self.path, ".head"))?);
+        let missing = |e: io::Error| match e.kind() {
+            io::ErrorKind::NotFound => Error::Integrity(vec!["A file of it is missing.".into()]),
+            _ => e.into(),
+        };
+        let file = OpenOptions::new().write(true).open(&self.path).map_err(missing)?;
+        let on_disk = Head::from_line(&fs::read(beside(&self.path, ".head")).map_err(missing)?);
         if on_disk.as_ref() != Ok(&self.head) || file.metadata()?.len() != self.end {
             return Err(Error::Integrity(vec!["Something else wrote to it.".into()]));
         }
