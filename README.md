@@ -29,15 +29,13 @@ $ aegisctl approve 4f4fcfc1               # read-only. To allow writing: --read-
 
 ## Quick start
 
-For Ubuntu 22.04 and 24.04 on x86-64, with [Rust](https://rustup.rs) and
-`sudo apt install build-essential dpkg-dev`. **Keep a second way in**, such as SSH, when you try it for the
+For Ubuntu 22.04 and 24.04 on x86-64. **Keep a second way in**, such as SSH, when you try it for the
 first time.
 
 ```bash
-git clone https://github.com/Mrutyunjaya98Gouda/Project-Aegis
-cd Project-Aegis
-packaging/build-deb.sh
-sudo apt install ./target/debian/aegis_*.deb
+wget https://github.com/Mrutyunjaya98Gouda/Project-Aegis/releases/download/v0.2.0/{aegis_0.2.0_amd64.deb,SHA256SUMS}
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install ./aegis_0.2.0_amd64.deb
 sudo aegisctl status
 ```
 
@@ -53,9 +51,15 @@ To remove it: `sudo apt remove aegis`. USB then works as before.
 
 ![The desktop app with a keyboard that waits for a decision](docs/desktop.png)
 
-*The real app with an imitated device.* To build it, also install Node.js 22 and
-`libwebkit2gtk-4.1-dev librsvg2-dev`. Then: `packaging/build-desktop-deb.sh` and
-`sudo apt install ./target/debian/aegis-desktop_*.deb`
+*The real app with an imitated device.* Install `aegis-desktop_0.2.0_amd64.deb` from the
+[release](https://github.com/Mrutyunjaya98Gouda/Project-Aegis/releases/tag/v0.2.0) in the same way.
+
+### Build it yourself
+
+With [Rust](https://rustup.rs) and `sudo apt install build-essential dpkg-dev`:
+`packaging/build-deb.sh`. For the desktop app also Node.js 22 and
+`sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev`: `packaging/build-desktop-deb.sh`. The packages
+are then in `target/debian`.
 
 ## Commands
 
