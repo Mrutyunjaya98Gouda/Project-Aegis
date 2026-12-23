@@ -136,10 +136,11 @@ impl Disk {
         Ok(())
     }
 
-    /// Has udev apply its rules again, which tells other programs about the change.
+    /// Has udev apply its rules again, as if the disk was new. For the rest of the system it
+    /// is: the rules had hidden it. Many rules of others only look at the action `add`.
     pub fn announce(&self) -> io::Result<()> {
         for sysfs in std::iter::once(self.sysfs.clone()).chain(self.partitions()?) {
-            fs::write(sysfs.join("uevent"), "change")?;
+            fs::write(sysfs.join("uevent"), "add")?;
         }
         Ok(())
     }

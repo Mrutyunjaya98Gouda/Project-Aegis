@@ -1,0 +1,33 @@
+# Protects USB devices and disks before any other program hears of them. 71-aegis.rules has
+# the second part.
+# Does nothing until the daemon has been started, and after `aegisctl recover`.
+
+ACTION=="remove", GOTO="aegis_end"
+TEST!="/run/aegis/enforcing", GOTO="aegis_end"
+# The controllers themselves are called usb1, usb2 and so on.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", KERNEL!="usb*", GOTO="aegis_begin"
+# Not written as SUBSYSTEMS!="usb": that is true if any parent is something else.
+SUBSYSTEM=="block|scsi_generic|bsg", SUBSYSTEMS=="usb", GOTO="aegis_begin"
+GOTO="aegis_end"
+
+LABEL="aegis_begin"
+# If the program fails, this value stays.
+ENV{AEGIS_STATE}="held"
+IMPORT{program}="/usr/lib/aegis/aegis-udev %p"
+
+# Not checked yet: no other account may open it. udev does not look for file systems on it
+# either. That would read hostile data as root, and give the disk names such as
+# /dev/disk/by-uuid/..., which it could take from another disk.
+ENV{AEGIS_STATE}=="held", OWNER:="root", GROUP:="root", \
+    ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1"
+ENV{AEGIS_STATE}=="held", SUBSYSTEM!="usb", MODE:="0400"
+# The daemon asks the device through this one what it is, and has to write for that.
+ENV{AEGIS_STATE}!="free", SUBSYSTEM=="usb", OWNER:="root", GROUP:="root", MODE:="0600"
+
+# Raw commands would get around the write protection of a read-only disk. They need a node
+# that is open for writing.
+ENV{AEGIS_STATE}=="read-only", SUBSYSTEM=="scsi_generic|bsg", OWNER:="root", \
+    GROUP:="root", MODE:="0400"
+ENV{AEGIS_STATE}=="read-only", SUBSYSTEM=="block", OWNER:="root", MODE:="0440"
+
+LABEL="aegis_end"

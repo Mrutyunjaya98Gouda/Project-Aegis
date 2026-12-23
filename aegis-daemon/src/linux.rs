@@ -283,6 +283,7 @@ impl Linux {
             }
             disk.announce()?;
         }
+        device.announce(true)?;
         Ok(())
     }
 
@@ -348,7 +349,10 @@ impl System for Linux {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return removed, // unplugged
             other => other?,
         };
-        match device.write("authorized", "0").and_then(|()| device.is_authorized()) {
+        let result = device.write("authorized", "0").and_then(|()| device.is_authorized());
+        // Closes its node again. The device is off already, so a failure changes little.
+        let _ = device.announce(false);
+        match result {
             Ok(false) => removed,
             Ok(true) => Err(io::Error::other("the device is still on")),
             Err(_) if !device.path.exists() => removed,
@@ -365,6 +369,7 @@ impl System for Linux {
                 permission: Permission::Approved(Access::Full),
                 disks: Vec::new(),
             })?;
+            device.announce(true)?;
             Ok(())
         })
     }
@@ -380,8 +385,11 @@ impl System for Linux {
             })?;
             device.wait_until_known(SETUP_TIMEOUT)?;
             let _one_at_a_time = lock(&self.authorizing);
+            // A daemon that was killed in `attach` may have left this off.
+            usb::set_interface_default(&device, true)?;
             device.write("authorized", "1")?;
             ensure!(device.is_authorized()?, "the kernel did not accept the device");
+            device.announce(true)?;
             Ok(())
         })
     }

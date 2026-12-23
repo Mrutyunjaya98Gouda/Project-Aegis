@@ -25,6 +25,9 @@ use crate::usb::Key;
 
 /// More connections than this in one port within a minute are not answered with a scan.
 const MAX_CONNECTIONS: usize = 10;
+/// The same for one port of the computer and everything behind it. A hub can claim to have
+/// thousands of ports, so the limit for one of them is not enough.
+const MAX_CONNECTIONS_BEHIND: usize = 60;
 const CONNECTION_WINDOW: Duration = Duration::from_secs(60);
 
 /// Who asks for something.
@@ -50,6 +53,8 @@ struct Session {
     evidence: Option<Evidence>,
     /// Somebody blocked the device while it was busy.
     block_requested: bool,
+    /// Somebody is switching it off right now, outside of the lock.
+    switching_off: bool,
     /// It reconnects so often that its events are left out of the audit log.
     quiet: bool,
 }
@@ -165,6 +170,7 @@ impl Session {
             descriptors: parsed.ok(),
             evidence: None,
             block_requested: false,
+            switching_off: false,
             quiet: false,
         }
     }
@@ -218,15 +224,30 @@ impl State {
         }
     }
 
-    /// Counts a connection, and returns how many there were within the last minute.
-    fn count_connection(&mut self, port: &str) -> usize {
+    /// Counts a connection. Returns whether there were too many within the last minute, and
+    /// whether this is the first one of those.
+    fn count_connection(&mut self, port: &str) -> (bool, bool) {
         self.connections.retain(|_, times| {
             times.retain(|time| time.elapsed() < CONNECTION_WINDOW);
             !times.is_empty()
         });
-        let times = self.connections.entry(port.to_owned()).or_default();
-        times.push(Instant::now());
-        times.len()
+        let behind = format!("behind {}", port.split('.').next().unwrap_or(port));
+        let (mut too_many, mut first) = (false, false);
+        for (name, limit) in [(port, MAX_CONNECTIONS), (&behind, MAX_CONNECTIONS_BEHIND)] {
+            let times = self.connections.entry(name.to_owned()).or_default();
+            times.push(Instant::now());
+            too_many |= times.len() > limit;
+            first |= times.len() == limit + 1;
+        }
+        (too_many, first)
+    }
+
+    /// Finds a device again after the lock was free for a while.
+    fn session(&mut self, key: &Key, id: &str) -> Answer<&mut Session> {
+        self.sessions
+            .get_mut(key)
+            .filter(|session| session.device.id == id)
+            .ok_or_else(|| "the device was removed in the meantime".into())
     }
 
     fn find(&self, id: &str) -> Answer<Key> {
@@ -245,6 +266,8 @@ struct Work {
     description: Description,
     descriptors: Option<Descriptors>,
     evidence: Option<Evidence>,
+    /// What the device was before.
+    before: (Status, String, Option<Access>),
 }
 
 impl Guard {
@@ -323,6 +346,15 @@ impl Guard {
             Permission::Approved(access) => {
                 session.set(Status::Approved, "approved before Aegis was restarted");
                 session.device.access = Some(access);
+                // The daemon may have ended right after it had switched the device on, and
+                // before it could record that.
+                let metadata = with(about(&session.device), "access", access_name(access));
+                state.note(
+                    "device_stays_on",
+                    AEGIS,
+                    "A device that was approved before Aegis was restarted stays on",
+                    metadata,
+                );
             }
         }
         state.sessions.insert(key, session);
@@ -381,11 +413,11 @@ impl Guard {
         // It was removed again already. If not, the next update tries once more.
         let Ok(description) = self.system.describe(&key) else { return };
         let mut session = Session::new(&key, description);
-        let connections = state.count_connection(&key.port);
-        if connections > MAX_CONNECTIONS {
+        let (too_many, first) = state.count_connection(&key.port);
+        if too_many {
             session.quiet = true;
             session.set(Status::Quarantined, "it reconnects too often");
-            if connections == MAX_CONNECTIONS + 1 {
+            if first {
                 state.note(
                     "device_reconnects_too_often",
                     AEGIS,
@@ -426,7 +458,7 @@ impl Guard {
         let device = &session.device;
         match device.status {
             // It was blocked just before the work on it switched it on.
-            Status::Busy if is_on && session.block_requested => {
+            Status::Busy if is_on && session.block_requested && !session.switching_off => {
                 if let Err(e) = self.system.switch_off(key) {
                     tracing::error!(port = key.port, "cannot switch a blocked device off: {e}");
                 }
@@ -482,6 +514,8 @@ impl Guard {
     /// Reserves a device for work outside of the lock.
     fn begin(state: &mut State, key: &Key, reason: &str) -> Work {
         let session = state.sessions.get_mut(key).expect("the caller found it");
+        let device = &session.device;
+        let before = (device.status, device.reason.clone(), device.access);
         session.set(Status::Busy, reason);
         session.block_requested = false;
         Work {
@@ -490,6 +524,7 @@ impl Guard {
             description: session.description.clone(),
             descriptors: session.descriptors.clone(),
             evidence: session.evidence.clone(),
+            before,
         }
     }
 
@@ -671,18 +706,54 @@ impl Guard {
     pub fn block(&self, id: &str, person: &Person) -> Answer<Device> {
         let mut state = self.state();
         let key = state.find(id)?;
-        self.system
-            .switch_off(&key)
-            .map_err(|e| format!("the device could not be switched off: {e}"))?;
         let session = state.sessions.get_mut(&key).expect("it was just found");
-        // The work on it fails now that it is off, but may be about to switch it on.
-        session.block_requested = session.device.status == Status::Busy;
-        if !session.block_requested {
+        let was_busy = session.device.status == Status::Busy;
+        // If there is work on it, that fails once it is off, but may be about to switch it on.
+        session.block_requested = true;
+        if !was_busy {
+            session.set(Status::Busy, "being switched off");
+        }
+        session.switching_off = true;
+        drop(state);
+        let result = self.system.switch_off(&key);
+        let mut state = self.state();
+        let session = state.session(&key, id)?;
+        session.switching_off = false;
+        if !was_busy {
             session.set(Status::Blocked, "");
         }
         let device = session.device.clone();
+        // The next update tries again.
+        result.map_err(|e| format!("the device could not be switched off: {e}"))?;
         state.note("device_blocked", &person.to_string(), "A device was blocked", about(&device));
         Ok(device)
+    }
+
+    /// Switches a disk off that is on, after it was written out. That can take minutes, so
+    /// nobody else may have to wait for it. The caller gets the lock back, and must say what
+    /// the disk is now.
+    fn take_out<'a>(
+        &'a self,
+        mut state: MutexGuard<'a, State>,
+        key: &Key,
+    ) -> Answer<MutexGuard<'a, State>> {
+        let work = Self::begin(&mut state, key, "being written out and switched off");
+        let session = state.sessions.get_mut(key).expect("begin found it");
+        session.switching_off = true;
+        drop(state);
+        let result = self
+            .system
+            .prepare_eject(key)
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|()| self.system.switch_off(key).map_err(|e| e.to_string()));
+        let mut state = self.state();
+        state.session(key, &work.id)?.switching_off = false;
+        let Some(session) = self.end(&mut state, &work) else {
+            return Err("the disk was blocked in the meantime".into());
+        };
+        // It stays as it was if somebody uses it. The next update notices if it is off.
+        (session.device.status, session.device.reason, session.device.access) = work.before;
+        result.map(|()| state)
     }
 
     /// Finds a disk that is on, or off, but not in the middle of something.
@@ -704,9 +775,8 @@ impl Guard {
         if !matches!(state.sessions[&key].device.status, Status::Approved | Status::Trusted) {
             return Err("the disk is off already".into());
         }
-        self.system.prepare_eject(&key).map_err(|e| format!("{e:#}"))?;
-        self.system.switch_off(&key).map_err(|e| e.to_string())?;
-        let session = state.sessions.get_mut(&key).expect("it was just found");
+        state = self.take_out(state, &key)?;
+        let session = state.session(&key, id)?;
         session.set(Status::Ejected, "it can be unplugged");
         let device = session.device.clone();
         state.note("device_ejected", &person.to_string(), "A disk was ejected", about(&device));
@@ -717,10 +787,9 @@ impl Guard {
         let mut state = self.state();
         let key = Self::find_disk(&state, id)?;
         if matches!(state.sessions[&key].device.status, Status::Approved | Status::Trusted) {
-            self.system.prepare_eject(&key).map_err(|e| format!("{e:#}"))?;
-            self.system.switch_off(&key).map_err(|e| e.to_string())?;
+            state = self.take_out(state, &key)?;
         }
-        let metadata = about(&state.sessions[&key].device);
+        let metadata = about(&state.session(&key, id)?.device);
         state.note("scan_requested", &person.to_string(), "A person asked for a scan", metadata);
         self.start_scan(&mut state, &key);
         Ok(state.sessions[&key].device.clone())
@@ -775,7 +844,7 @@ impl Guard {
         let busy: Vec<Key> = state
             .sessions
             .iter()
-            .filter(|(_, session)| session.device.status == Status::Busy)
+            .filter(|(_, session)| session.device.status == Status::Busy && !session.switching_off)
             .map(|(key, _)| key.clone())
             .collect();
         for key in busy {

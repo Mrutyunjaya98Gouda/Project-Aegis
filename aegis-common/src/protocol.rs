@@ -117,6 +117,8 @@ pub fn ask(request: &Request) -> Result<Response, String> {
     let timeout = Duration::from_secs(match request {
         // The device is switched on, and samples of a disk are read again.
         Request::Approve { .. } => 180,
+        // What was written to the disk may still be in memory, and the disk may be slow.
+        Request::Block { .. } | Request::Eject { .. } | Request::Rescan { .. } => 3600,
         _ => 30,
     });
     match call(Path::new(SOCKET), request, timeout) {

@@ -42,6 +42,8 @@ struct World {
 struct Fake {
     world: Arc<Mutex<World>>,
     scans: Arc<Mutex<Option<Receiver<ScanResult>>>>,
+    /// If set, a disk is only written out once the test says so.
+    flush: Arc<Mutex<Option<Receiver<()>>>>,
 }
 
 impl Fake {
@@ -115,6 +117,9 @@ impl System for Fake {
     fn prepare_eject(&self, _: &Key) -> anyhow::Result<()> {
         if self.world().in_use {
             bail!("sda is in use, unmount it first");
+        }
+        if let Some(wait) = &*self.flush.lock().unwrap() {
+            wait.recv().unwrap();
         }
         Ok(())
     }
@@ -572,4 +577,85 @@ fn stopping_switches_off_what_is_being_scanned() {
     assert!(!test.is_on(&key));
     assert_eq!(test.events().last().unwrap(), "daemon_stopped");
     results.send(scanned(Outcome::Clean)).unwrap();
+}
+
+#[test]
+fn a_restart_leaves_a_trace_of_what_stays_on() {
+    // The daemon was killed after it had switched a device on, but before the entry.
+    let fake = Fake::default();
+    let mut test = Test::stopped(fake.clone());
+    fake.world().enforcing = true;
+    let key = test.insert("1-1", true, descriptors_of(0, &[KEYBOARD]));
+    fake.world().permissions.insert(key, Permission::Approved(Access::Full));
+    test.guard.start().unwrap();
+    assert_eq!(test.device().status, Status::Approved);
+    assert!(test.events().contains(&"device_stays_on".to_owned()));
+}
+
+#[test]
+fn a_hub_with_many_ports_cannot_flood_the_log() {
+    let mut test = Test::new();
+    for port in 0..500 {
+        let raw = descriptors_of(0, &[KEYBOARD]);
+        let key = test.insert(&format!("1-2.{}.{}", port % 4, port / 4), false, raw);
+        test.guard.update().unwrap();
+        test.unplug(&key);
+    }
+    let count = |name: &str| test.guard.audit_log(5000).iter().filter(|e| e.event == name).count();
+    assert_eq!(count("device_connected"), MAX_CONNECTIONS_BEHIND);
+    assert_eq!(count("device_reconnects_too_often"), 1);
+    // Another port of the computer is not affected.
+    test.plug(0, &[KEYBOARD]);
+    assert_eq!(test.device().status, Status::Waiting);
+}
+
+#[test]
+fn nobody_waits_for_a_disk_that_is_written_out() {
+    let mut test = Test::new();
+    let key = test.plug(0, &[DISK]);
+    let id = test.settled().id;
+    for block_too in [false, true] {
+        test.guard.approve(&id, Access::ReadWrite, true, false, &person(1000)).unwrap();
+        let (finish, wait) = channel();
+        *test.fake.flush.lock().unwrap() = Some(wait);
+        let (guard, ejected) = (Arc::clone(&test.guard), id.clone());
+        let ejecting = thread::spawn(move || guard.eject(&ejected, &person(1000)));
+        while test.device().status != Status::Busy {
+            thread::sleep(Duration::from_millis(1));
+        }
+        // All of these answer at once, and nobody else can use the disk meanwhile.
+        test.guard.update().unwrap();
+        assert!(test.guard.status().enforcing);
+        assert!(test.guard.eject(&id, &person(1000)).is_err());
+        assert!(test.is_on(&key));
+        if block_too {
+            test.guard.block(&id, &person(1000)).unwrap();
+            assert!(!test.is_on(&key));
+        }
+        finish.send(()).unwrap();
+        assert_eq!(ejecting.join().unwrap().is_err(), block_too);
+        let expected = if block_too { Status::Blocked } else { Status::Ejected };
+        assert_eq!(test.device().status, expected);
+        assert!(!test.is_on(&key));
+        *test.fake.flush.lock().unwrap() = None;
+    }
+}
+
+#[test]
+fn a_disk_removed_while_it_is_written_out_is_gone() {
+    let mut test = Test::new();
+    let key = test.plug(0, &[DISK]);
+    let id = test.settled().id;
+    test.approve(Access::ReadWrite).unwrap();
+    let (finish, wait) = channel();
+    *test.fake.flush.lock().unwrap() = Some(wait);
+    let guard = Arc::clone(&test.guard);
+    let ejecting = thread::spawn(move || guard.eject(&id, &person(1000)));
+    while test.device().status != Status::Busy {
+        thread::sleep(Duration::from_millis(1));
+    }
+    test.unplug(&key);
+    finish.send(()).unwrap();
+    assert!(ejecting.join().unwrap().unwrap_err().contains("removed"));
+    assert!(test.guard.devices().is_empty());
 }

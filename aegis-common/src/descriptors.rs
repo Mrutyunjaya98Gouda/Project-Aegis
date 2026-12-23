@@ -131,7 +131,7 @@ impl Interface {
             (0x0e, ..) => "video",
             (0xe0, ..) => "wireless adapter",
             (0xfe, 1, _) => "firmware update",
-            _ => "vendor-specific",
+            _ => "vendor-specific, may act as anything",
         }
     }
 }
@@ -157,7 +157,9 @@ pub fn clean_text(text: &str) -> String {
             '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' => {
                 '\u{fffd}'
             }
-            '\u{feff}' => '\u{fffd}',
+            '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}' => {
+                '\u{fffd}'
+            }
             c if c.is_control() => '\u{fffd}',
             c => c,
         })

@@ -33,7 +33,7 @@ pub struct Grant {
     pub disks: Vec<(DiskIdentity, u64)>,
 }
 
-/// What the udev rules do with a disk.
+/// What the udev rules do with a disk or a device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiskState {
     /// Read-only, and hidden from desktop programs.
@@ -43,6 +43,14 @@ pub enum DiskState {
 }
 
 impl Grant {
+    /// The same for the node of the device itself, through which any command can be sent.
+    pub fn for_device(&self) -> DiskState {
+        match self.permission {
+            Permission::Approved(Access::ReadOnly) => DiskState::ReadOnly,
+            _ => DiskState::Free,
+        }
+    }
+
     pub fn for_disk(&self, disk: &Disk) -> DiskState {
         let was_checked = self
             .disks

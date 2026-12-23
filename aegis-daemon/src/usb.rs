@@ -250,6 +250,14 @@ pub fn allow_new_devices() -> io::Result<()> {
     Ok(())
 }
 
+impl UsbDevice {
+    /// Has udev apply its rules again, which decide who may open its node. A device that was
+    /// switched on is announced as if it was new, because it is for all other programs.
+    pub fn announce(&self, is_on: bool) -> io::Result<()> {
+        self.write("uevent", if is_on { "add" } else { "change" })
+    }
+}
+
 /// Decides whether the interfaces of devices on this device's controller may be used as
 /// soon as they appear.
 pub fn set_interface_default(device: &UsbDevice, allow: bool) -> io::Result<()> {

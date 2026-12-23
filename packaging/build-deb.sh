@@ -22,7 +22,7 @@ install -D -m 0755 "$BIN/aegisctl" "$ROOT/usr/bin/aegisctl"
 install -D -m 0644 packaging/aegis.toml "$ROOT/etc/aegis/aegis.toml"
 install -d -m 0755 "$ROOT/etc/aegis/rules.d"
 install -D -m 0644 -t "$ROOT/usr/share/aegis/rules" rules/*.yar
-install -D -m 0644 packaging/71-aegis.rules "$ROOT/usr/lib/udev/rules.d/71-aegis.rules"
+install -D -m 0644 -t "$ROOT/usr/lib/udev/rules.d" packaging/{59,71}-aegis.rules
 install -D -m 0644 packaging/aegis.service "$ROOT/usr/lib/systemd/system/aegis.service"
 install -D -m 0644 packaging/aegis.sysusers "$ROOT/usr/lib/sysusers.d/aegis.conf"
 install -D -m 0644 LICENSE "$ROOT/usr/share/doc/aegis/copyright"
