@@ -1,6 +1,7 @@
 # Aegis
 
-[![CI](https://github.com/Mrutyunjaya98Gouda/Project-Aegis/actions/workflows/ci.yml/badge.svg)](https://github.com/Mrutyunjaya98Gouda/Project-Aegis/actions/workflows/ci.yml)
+[![CI](https://github.com/Mrutyunjaya98Gouda/Project-Aegis/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Mrutyunjaya98Gouda/Project-Aegis/actions/workflows/ci.yml?query=branch%3Amaster)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
 Aegis keeps new USB devices off on Linux until a person approves them. Disks are scanned first,
 while the kernel protects them against writing.
@@ -25,46 +26,6 @@ $ aegisctl list
           scan: no rule matched, 64 of 64 MiB read
 $ aegisctl approve 4f4fcfc1               # read-only. To allow writing: --read-write
 ```
-
-## How it works
-
-```mermaid
-flowchart LR
-    new([New device]) --> off[The kernel keeps it off]
-    off --> read{What does it say it is?}
-    read -->|only a hub| on[On]
-    read -->|only a disk| scan[Scan, write-protected] --> offagain[Off again]
-    read -->|keyboard, phone, ...| wait[Waits]
-    read -->|disk and more, or broken| quarantine[Quarantine]
-    offagain -->|no rule matched| wait
-    offagain -->|match, or scan failed| quarantine
-    wait -->|a person approves| same{Still the same device?}
-    quarantine -->|a person accepts the risk| same
-    same -->|yes| on2[On. Disks read-only, unless writing was allowed]
-    same -->|no| quarantine
-```
-
-- **Denied by the kernel.** Aegis sets the default of every USB controller to "not authorised". If
-  Aegis stops or crashes, new devices stay off.
-- **The scan** reads the raw disk with [YARA](https://virustotal.github.io/yara-x/) rules, in a
-  process without privileges, network or files. The disk is never mounted.
-- **Decisions** are made by root and members of the group `aegis`, on the command line or in the
-  desktop app. A decision is for one connection. The next device in the port is checked again.
-- **The audit log** is a signed hash chain. `aegisctl verify-log` notices changed and missing
-  entries.
-
-## What it does not do
-
-- It does not watch a device after the approval. **A device that changes its behaviour later is not
-  caught.**
-- **Devices that are connected when it starts are trusted**, so that it cannot lock out the only
-  keyboard.
-- It is not an antivirus program. Seven rules are included, and compressed, encrypted or fragmented
-  files are missed.
-- **No software can stop a USB Killer**, which destroys hardware with high voltage.
-- Names, serial numbers and IDs are what the device claims. They can be copied.
-
-The [threat model](docs/THREAT-MODEL.md) has the full list, and a test for each promise.
 
 ## Quick start
 
@@ -110,6 +71,33 @@ To remove it: `sudo apt remove aegis`. USB then works as before.
 
 `list`, `status`, `log` and `remembered` have `--json`.
 
+## How it works
+
+```mermaid
+flowchart LR
+    new([New device]) --> off[The kernel keeps it off]
+    off --> read{What does it say it is?}
+    read -->|only a hub| on[On]
+    read -->|only a disk| scan[Scan, write-protected] --> offagain[Off again]
+    read -->|keyboard, phone, ...| wait[Waits]
+    read -->|disk and more, or broken| quarantine[Quarantine]
+    offagain -->|no rule matched| wait
+    offagain -->|match, or scan failed| quarantine
+    wait -->|a person approves| same{Still the same device?}
+    quarantine -->|a person accepts the risk| same
+    same -->|yes| on2[On. Disks read-only, unless writing was allowed]
+    same -->|no| quarantine
+```
+
+- **Denied by the kernel.** Aegis sets the default of every USB controller to "not authorised". If
+  Aegis stops or crashes, new devices stay off.
+- **The scan** reads the raw disk with [YARA](https://virustotal.github.io/yara-x/) rules, in a
+  process without privileges, network or files. The disk is never mounted.
+- **Decisions** are made by root and members of the group `aegis`, on the command line or in the
+  desktop app. A decision is for one connection. The next device in the port is checked again.
+- **The audit log** is a signed hash chain. `aegisctl verify-log` notices changed and missing
+  entries.
+
 ## Evidence
 
 | | |
@@ -120,6 +108,19 @@ To remove it: `sudo apt remove aegis`. USB then works as before.
 | Attacks | What a review found, and how each way is closed: [test_attacks.py](tests/vm/test_attacks.py) |
 | Comparison | With USBGuard, run against the same devices, and where that is the better choice: [COMPARISON.md](docs/COMPARISON.md) |
 | Fuzzing | Everything that a device, a program or a changed log can send: [fuzz](fuzz) |
+
+## What it does not do
+
+- It does not watch a device after the approval. **A device that changes its behaviour later is not
+  caught.**
+- **Devices that are connected when it starts are trusted**, so that it cannot lock out the only
+  keyboard.
+- It is not an antivirus program. Seven rules are included, and compressed, encrypted or fragmented
+  files are missed.
+- **No software can stop a USB Killer**, which destroys hardware with high voltage.
+- Names, serial numbers and IDs are what the device claims. They can be copied.
+
+The [threat model](docs/THREAT-MODEL.md) has the full list, and a test for each promise.
 
 ## Development
 

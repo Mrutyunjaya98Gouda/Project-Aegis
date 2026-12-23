@@ -1,0 +1,28 @@
+name: Something does not work
+description: A fault that is not a vulnerability
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Found a vulnerability? Please follow the
+        [security policy](https://github.com/Mrutyunjaya98Gouda/Project-Aegis/security/policy) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      description: "`aegisctl status`, and the kernel from `uname -r`. Also name your operating system."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Messages
+      description: "For a device, its descriptors from `lsusb -v` help. They can hold a serial number, so remove what you do not want to publish."
+      render: text
