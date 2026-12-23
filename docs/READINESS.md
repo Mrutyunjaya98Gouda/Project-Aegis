@@ -1,6 +1,6 @@
 # Readiness
 
-**Status: beta.** Gates 4, 8 and 11 are open. No independent security review
+**Status: beta.** Gate 4 is open. No independent security review
 has taken place, and no real USB hardware was used in any test.
 
 | Gate | State | Evidence |
@@ -12,10 +12,10 @@ has taken place, and no real USB hardware was used in any test.
 | 5. Failure | Passed | Crash during a scan, full disk, wrong settings, disk pulled out, changed log: [test_lifecycle.py](../tests/vm/test_lifecycle.py), [test_devices.py](../tests/vm/test_devices.py). There is no network to lose |
 | 6. Build | Passed | Locked dependencies. `make` checks, tests and builds |
 | 7. CI | Passed | [Ubuntu 22.04 and 24.04](../.github/workflows/ci.yml), x86-64. No other system is claimed |
-| 8. Supply chain | Open until the first release | `cargo audit` and `npm audit` for each change, actions pinned to commits, CodeQL. SBOM and checksums were made and checked by hand with the commands of the [workflow](../.github/workflows/release.yml). The workflow itself and the provenance have not run yet |
+| 8. Supply chain | Passed | `cargo audit` and `npm audit` for each change, actions pinned to commits, CodeQL. The [release](https://github.com/Mrutyunjaya98Gouda/Project-Aegis/releases/tag/v0.2.0) has an SBOM for each part, checksums and a signed provenance. All of them were checked with the published files |
 | 9. Operation | Passed | JSON messages, `aegisctl status` as health check, systemd watchdog. Upgrade, going back, backup and restore: [test_lifecycle.py](../tests/vm/test_lifecycle.py) |
 | 10. Performance | Passed | See below |
-| 11. Release | Open | No release yet |
+| 11. Release | Passed | [0.2.0](https://github.com/Mrutyunjaya98Gouda/Project-Aegis/releases/tag/v0.2.0), a pre-release, from the [workflow](../.github/workflows/release.yml). The published service passed all 59 tests in the virtual machine (Ubuntu 24.04). Both packages were installed in empty containers of Ubuntu 22.04 and 24.04, where the desktop app started |
 | 12. Documentation | Passed | [README](../README.md), [operation](OPERATION.md), [decisions](DECISIONS.md), [kernel](KERNEL.md) |
 
 ## Performance
