@@ -5,6 +5,8 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use nix::fcntl::{OFlag, openat};
 use nix::sys::stat::Mode;
@@ -87,6 +89,28 @@ impl UsbDevice {
 
     pub fn is_authorized(&self) -> io::Result<bool> {
         Ok(self.read("authorized")? != "0")
+    }
+
+    /// Waits until Linux has dealt with a new device. Call this before switching it on.
+    ///
+    /// Linux announces a device before its own driver for whole devices has looked at it.
+    /// If the device is switched on in between, that driver configures it once more: all
+    /// interfaces are replaced, and other drivers may take the new ones.
+    pub fn wait_until_known(&self, timeout: Duration) -> io::Result<()> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            // The link comes shortly before the driver is done. That is enough, because
+            // Linux holds a lock from then on, which a write to `authorized` waits for.
+            match self.open_attribute("driver", OFlag::O_PATH | OFlag::O_NOFOLLOW) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                other => return other.map(drop),
+            }
+            self.read("devnum")?; // fails if the device was removed
+            if Instant::now() > deadline {
+                return Err(io::Error::other("Linux did not finish the setup of the device"));
+            }
+            sleep(Duration::from_millis(5));
+        }
     }
 
     /// Names of the interfaces of the active configuration, such as `1-2:1.0`.
@@ -239,4 +263,37 @@ pub fn driver_exists(driver: &str) -> bool {
 
 pub fn bind(driver: &str, interface: &str) -> io::Result<()> {
     write_existing(&Path::new("/sys/bus/usb/drivers").join(driver).join("bind"), interface)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(directory: &Path) -> UsbDevice {
+        fs::write(directory.join("devnum"), "7\n").unwrap();
+        UsbDevice::open_path(directory).unwrap()
+    }
+
+    #[test]
+    fn a_device_is_not_known_before_it_has_its_driver() {
+        let directory = tempfile::tempdir().unwrap();
+        let device = device(directory.path());
+        assert!(device.wait_until_known(Duration::from_millis(30)).is_err());
+        let link = directory.path().join("driver");
+        let thread = std::thread::spawn(move || {
+            sleep(Duration::from_millis(50));
+            std::os::unix::fs::symlink("/somewhere", link).unwrap();
+        });
+        device.wait_until_known(Duration::from_secs(20)).unwrap();
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_removed_device_is_not_waited_for() {
+        let directory = tempfile::tempdir().unwrap();
+        let device = device(directory.path());
+        fs::remove_file(directory.path().join("devnum")).unwrap();
+        let error = device.wait_until_known(Duration::from_secs(60)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
 }

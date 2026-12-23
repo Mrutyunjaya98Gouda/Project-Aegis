@@ -21,6 +21,7 @@ const CLASS_STORAGE: &str = "08";
 const CLASS_HUB: &str = "09";
 /// How long to wait for a driver, and for the disks of a device.
 const DRIVER_TIMEOUT: Duration = Duration::from_secs(10);
+const SETUP_TIMEOUT: Duration = Duration::from_secs(10);
 const DISK_TIMEOUT: Duration = Duration::from_secs(30);
 /// Disks of one device appear one after the other. No new one for this long means all.
 const SETTLED: Duration = Duration::from_millis(1500);
@@ -143,6 +144,7 @@ impl Linux {
     /// ask for a certain driver by its vendor and product number. So its interfaces stay
     /// off until the kernel's own view of them has been checked.
     fn attach(&self, device: &UsbDevice, class: &str, drivers: &[&str]) -> anyhow::Result<()> {
+        device.wait_until_known(SETUP_TIMEOUT)?;
         let _one_at_a_time = lock(&self.authorizing);
         usb::set_interface_default(device, false)?;
         let authorized = device.write("authorized", "1");
@@ -166,18 +168,22 @@ impl Linux {
 
     fn bind(&self, device: &UsbDevice, interface: &str, drivers: &[&str]) -> anyhow::Result<()> {
         let is_bound = || device.path.join(interface).join("driver").exists();
+        let mut problem = String::from("it is not loaded");
         for driver in drivers {
             // udev loads the driver when it sees the interface.
             if !wait_until(DRIVER_TIMEOUT, || Ok(usb::driver_exists(driver)))? {
                 continue;
             }
             // This fails if the driver does not want the interface, or has it already.
-            let _ = usb::bind(driver, interface);
+            let result = usb::bind(driver, interface);
             if is_bound() {
                 return Ok(());
             }
+            if let Err(e) = result {
+                problem = format!("{driver}: {e}");
+            }
         }
-        bail!("no driver accepts interface {interface}")
+        bail!("no driver accepts interface {interface}, {problem}")
     }
 
     /// Switches a storage device on and write-protects its disks.
@@ -372,6 +378,7 @@ impl System for Linux {
                 permission: Permission::Approved(Access::Full),
                 disks: Vec::new(),
             })?;
+            device.wait_until_known(SETUP_TIMEOUT)?;
             let _one_at_a_time = lock(&self.authorizing);
             device.write("authorized", "1")?;
             ensure!(device.is_authorized()?, "the kernel did not accept the device");
