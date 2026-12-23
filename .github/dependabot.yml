@@ -8,6 +8,9 @@ updates:
   - package-ecosystem: npm
     directory: /aegis-ui
     schedule: { interval: monthly }
+    ignore:
+      # The types belong to the version of Node.js that builds the app, which is 22.
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
     groups:
       compatible: { update-types: [minor, patch] }
   - package-ecosystem: github-actions
